@@ -522,7 +522,7 @@ body {
 
 .admin-att-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 10px;
   margin-top: 12px;
 }
@@ -539,6 +539,18 @@ body {
   height: 120px;
   object-fit: cover;
   display: block;
+}
+
+.admin-att-body {
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+}
+
+.admin-att-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .admin-att-meta {

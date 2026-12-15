@@ -368,6 +368,41 @@ export async function addAttachment(
   };
 }
 
+export async function updateAttachment(
+  db: D1Database,
+  attachmentId: string,
+  input: { caption?: string; kind?: AttachmentKind },
+): Promise<AttachmentMetaRow | null> {
+  const existing = await db
+    .prepare(
+      'SELECT id, invoice_id, kind, caption, mime_type, size_bytes, sort_order, created_at FROM invoice_attachments WHERE id = ?',
+    )
+    .bind(attachmentId)
+    .first<AttachmentMetaRow>();
+  if (!existing) return null;
+
+  const kind: AttachmentKind =
+    input.kind === 'product' || input.kind === 'shipping' || input.kind === 'bill'
+      ? input.kind
+      : existing.kind;
+  const caption =
+    input.caption !== undefined ? String(input.caption).trim() : existing.caption;
+  const ts = nowIso();
+
+  await db.batch([
+    db
+      .prepare('UPDATE invoice_attachments SET kind = ?, caption = ? WHERE id = ?')
+      .bind(kind, caption, attachmentId),
+    db.prepare('UPDATE invoices SET updated_at = ? WHERE id = ?').bind(ts, existing.invoice_id),
+  ]);
+
+  return {
+    ...existing,
+    kind,
+    caption,
+  };
+}
+
 export async function deleteAttachment(db: D1Database, attachmentId: string): Promise<boolean> {
   const res = await db.prepare('DELETE FROM invoice_attachments WHERE id = ?').bind(attachmentId).run();
   return (res.meta?.changes ?? 0) > 0;

@@ -380,10 +380,20 @@
       .map(
         (att) => `
       <div class="admin-att-card">
-        <img src="/api/admin/attachments/${esc(att.id)}" alt="${esc(att.caption)}" loading="lazy" />
-        <div class="admin-att-meta">
-          <span>${att.kind === 'bill' ? 'Bill' : att.kind === 'shipping' ? 'VCQT' : 'Hàng'}</span>
-          <button type="button" class="btn btn-sm btn-danger" data-del-att="${esc(att.id)}">Xóa</button>
+        <a href="/api/admin/attachments/${esc(att.id)}" target="_blank" rel="noopener noreferrer">
+          <img src="/api/admin/attachments/${esc(att.id)}" alt="${esc(att.caption)}" loading="lazy" />
+        </a>
+        <div class="admin-att-body">
+          <select class="select" data-att-kind="${esc(att.id)}">
+            <option value="bill" ${att.kind === 'bill' ? 'selected' : ''}>Ảnh bill</option>
+            <option value="shipping" ${att.kind === 'shipping' ? 'selected' : ''}>Ảnh VCQT</option>
+            <option value="product" ${att.kind === 'product' ? 'selected' : ''}>Ảnh hàng</option>
+          </select>
+          <input class="input" data-att-caption="${esc(att.id)}" placeholder="Chú thích ảnh..." value="${esc(att.caption)}" />
+          <div class="admin-att-actions">
+            <button type="button" class="btn btn-sm btn-primary" data-save-att="${esc(att.id)}">Lưu ảnh</button>
+            <button type="button" class="btn btn-sm btn-danger" data-del-att="${esc(att.id)}">Xóa</button>
+          </div>
         </div>
       </div>`,
       )
@@ -585,6 +595,35 @@
           f.items.push({ name: '', product_url: '', quantity: 1, unit_price_foreign: 0, exchange_rate: '', note: '' });
         }
         render();
+      });
+    });
+
+    appEl.querySelectorAll('[data-save-att]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const attId = btn.getAttribute('data-save-att');
+        const kindEl = appEl.querySelector(`[data-att-kind="${attId}"]`);
+        const capEl = appEl.querySelector(`[data-att-caption="${attId}"]`);
+        const res = await api(`/api/admin/attachments/${attId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            kind: kindEl ? kindEl.value : undefined,
+            caption: capEl ? capEl.value : '',
+          }),
+        });
+        const idx = f.attachments.findIndex((a) => a.id === attId);
+        if (idx !== -1) f.attachments[idx] = res.attachment;
+        showToast('Đã lưu chú thích ảnh');
+      });
+    });
+
+    appEl.querySelectorAll('[data-att-caption]').forEach((inp) => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const attId = inp.getAttribute('data-att-caption');
+          const btn = appEl.querySelector(`[data-save-att="${attId}"]`);
+          if (btn) btn.click();
+        }
       });
     });
 

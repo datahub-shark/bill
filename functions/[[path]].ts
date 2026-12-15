@@ -10,6 +10,7 @@ import {
   listInvoices,
   rotateInvoiceToken,
   toggleInvoiceActive,
+  updateAttachment,
   updateInvoice,
 } from './_lib/db';
 import {
@@ -301,6 +302,13 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
             },
           }),
         );
+      }
+      if (method === 'PATCH' || method === 'PUT') {
+        const body = await readJson<{ caption?: string; kind?: 'bill' | 'shipping' | 'product' }>(request);
+        if (!body) return jsonResponse({ error: 'JSON không hợp lệ.' }, 400);
+        const att = await updateAttachment(env.DB, decodeURIComponent(attMatch[1]), body);
+        if (!att) return jsonResponse({ error: 'Không tìm thấy ảnh.' }, 404);
+        return jsonResponse({ attachment: att });
       }
       if (method === 'DELETE') {
         const ok = await deleteAttachment(env.DB, attId);

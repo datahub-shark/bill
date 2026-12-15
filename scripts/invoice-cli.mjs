@@ -277,6 +277,20 @@ async function main() {
     return;
   }
 
+  if (cmd === 'edit-att') {
+    if (!args[0] || args[1] === undefined) {
+      throw new Error('Thiếu <attId> <caption-text> [bill|shipping|product]');
+    }
+    const body = { caption: args[1] };
+    if (args[2]) body.kind = args[2];
+    const res = await api(siteUrl, cookie, `/api/admin/attachments/${args[0]}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    console.log(JSON.stringify({ attachment: res.attachment }, null, 2));
+    return;
+  }
+
   if (cmd === 'delete') {
     if (!args[0]) throw new Error('Thiếu <id-or-code>');
     const id = await resolveInvoiceId(siteUrl, cookie, args[0]);
