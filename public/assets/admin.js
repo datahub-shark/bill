@@ -36,6 +36,10 @@
     return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Math.round(n || 0)) + ' ₫';
   }
 
+  function fmtNum(n) {
+    return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(n || 0);
+  }
+
   function customerUrl(token) {
     return `${window.location.origin}/v/${token}`;
   }
@@ -70,8 +74,8 @@
       token: null,
       code: `MH-${ymd}-${rand}`,
       customer_label: '',
-      currency: 'JPY',
-      exchange_rate: 175,
+      currency: 'CNY',
+      exchange_rate: 0,
       note: '',
       is_active: true,
       items: [
@@ -197,8 +201,8 @@
                 ${activeBadge}
                 <span class="badge">${inv.item_count} món · ${inv.attachment_count} ảnh</span>
               </div>
-              <div><strong>${esc(inv.customer_label)}</strong> — <span class="num">${fmtVnd(inv.total_vnd)}</span></div>
-              <div class="muted small">${esc(inv.currency)} (tỷ giá ${inv.exchange_rate})</div>
+              <div><strong>${esc(inv.customer_label)}</strong> — <span class="num">${inv.exchange_rate > 0 ? fmtVnd(inv.total_vnd) : `${fmtNum(inv.total_foreign)} ${esc(inv.currency)}`}</span></div>
+              <div class="muted small">${esc(inv.currency)} ${inv.exchange_rate > 0 ? `(tỷ giá ${inv.exchange_rate})` : '(ghi nguyên giá gốc)'}</div>
             </div>
             <div class="invoice-row-actions">
               <button type="button" class="btn btn-sm btn-primary" data-copy="${esc(inv.token)}">Copy link</button>
@@ -304,13 +308,18 @@
 
   function computeFormTotal() {
     const f = state.form;
-    const baseRate = Number(f.exchange_rate) || 1;
-    return f.items.reduce((sum, it) => {
+    const baseRate = Number(f.exchange_rate) || 0;
+    if (baseRate <= 0) {
+      const sumForeign = f.items.reduce((sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unit_price_foreign) || 0), 0);
+      return `${fmtNum(sumForeign)} ${f.currency}`;
+    }
+    const vnd = f.items.reduce((sum, it) => {
       const qty = Number(it.quantity) || 0;
       const price = Number(it.unit_price_foreign) || 0;
       const rate = it.exchange_rate !== '' && Number(it.exchange_rate) > 0 ? Number(it.exchange_rate) : baseRate;
       return sum + qty * price * rate;
     }, 0);
+    return fmtVnd(vnd);
   }
 
   function renderForm() {
@@ -396,8 +405,8 @@
             <select id="f-currency" class="select">${currencyOpts}</select>
           </div>
           <div class="field">
-            <label>Tỷ giá mặc định (VNĐ)</label>
-            <input id="f-rate" type="number" step="any" min="0.01" class="input num" value="${esc(f.exchange_rate)}" />
+            <label>Tỷ giá mặc định (VNĐ — để 0 nếu ghi nguyên giá gốc)</label>
+            <input id="f-rate" type="number" step="any" min="0" class="input num" value="${esc(f.exchange_rate)}" />
           </div>
         </div>
 
@@ -416,7 +425,7 @@
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;flex-wrap:wrap;gap:10px;">
           <div style="font-size:1.05rem;">
-            Tổng tạm tính: <strong id="live-total" style="color:var(--primary);">${fmtVnd(computeFormTotal())}</strong>
+            Tổng tạm tính: <strong id="live-total" style="color:var(--primary);">${computeFormTotal()}</strong>
           </div>
           <button type="submit" id="btn-save" class="btn btn-primary" ${state.saving ? 'disabled' : ''}>
             ${state.saving ? 'Đang lưu...' : 'Lưu hóa đơn'}
@@ -485,7 +494,7 @@
     document.getElementById('f-currency').addEventListener('change', (e) => (f.currency = e.target.value));
     document.getElementById('f-rate').addEventListener('input', (e) => {
       f.exchange_rate = e.target.value;
-      document.getElementById('live-total').textContent = fmtVnd(computeFormTotal());
+      document.getElementById('live-total').textContent = computeFormTotal();
     });
     document.getElementById('f-note').addEventListener('input', (e) => (f.note = e.target.value));
 
@@ -499,7 +508,7 @@
       row.querySelectorAll('[data-field]').forEach((inp) => {
         inp.addEventListener('input', (e) => {
           f.items[idx][inp.getAttribute('data-field')] = e.target.value;
-          document.getElementById('live-total').textContent = fmtVnd(computeFormTotal());
+          document.getElementById('live-total').textContent = computeFormTotal();
         });
       });
     });
@@ -592,7 +601,7 @@
           code: f.code,
           customer_label: f.customer_label,
           currency: f.currency,
-          exchange_rate: Number(f.exchange_rate) || 1,
+          exchange_rate: Number(f.exchange_rate) >= 0 ? Number(f.exchange_rate) : 0,
           note: f.note,
           is_active: f.is_active,
           items: validItems.map((it) => ({

@@ -24,7 +24,11 @@ export async function listInvoices(db: D1Database): Promise<InvoiceSummary[]> {
         COALESCE((
           SELECT SUM(it.quantity * it.unit_price_foreign * COALESCE(it.exchange_rate, i.exchange_rate))
           FROM invoice_items it WHERE it.invoice_id = i.id
-        ), 0) AS total_vnd
+        ), 0) AS total_vnd,
+        COALESCE((
+          SELECT SUM(it.quantity * it.unit_price_foreign)
+          FROM invoice_items it WHERE it.invoice_id = i.id
+        ), 0) AS total_foreign
       FROM invoices i
       ORDER BY i.updated_at DESC`,
     )
@@ -102,7 +106,8 @@ export async function createInvoice(db: D1Database, input: InvoiceInput): Promis
   const ts = nowIso();
   const code = (input.code || '').trim() || `MH-${ts.slice(2, 10).replace(/-/g, '')}-${token.slice(0, 4).toUpperCase()}`;
   const currency = (input.currency || 'JPY').trim().toUpperCase();
-  const exchangeRate = Number(input.exchange_rate) > 0 ? Number(input.exchange_rate) : 1;
+  const rawRate = Number(input.exchange_rate);
+  const exchangeRate = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 0;
   const isActive = input.is_active === false ? 0 : 1;
 
   const statements: D1PreparedStatement[] = [
@@ -165,7 +170,8 @@ export async function updateInvoice(
 
   const ts = nowIso();
   const currency = (input.currency || 'JPY').trim().toUpperCase();
-  const exchangeRate = Number(input.exchange_rate) > 0 ? Number(input.exchange_rate) : 1;
+  const rawRate = Number(input.exchange_rate);
+  const exchangeRate = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 0;
   const isActive = input.is_active === false ? 0 : 1;
 
   const statements: D1PreparedStatement[] = [

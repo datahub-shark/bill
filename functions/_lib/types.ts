@@ -49,6 +49,7 @@ export interface InvoiceSummary extends InvoiceRow {
   item_count: number;
   attachment_count: number;
   total_vnd: number;
+  total_foreign: number;
 }
 
 export interface InvoiceDetail extends InvoiceRow {

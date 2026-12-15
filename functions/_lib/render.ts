@@ -74,29 +74,37 @@ function renderAttachmentGrid(
 }
 
 export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
+  const hasRate =
+    invoice.exchange_rate > 0 || invoice.items.some((it) => (it.exchange_rate ?? 0) > 0);
   let totalVnd = 0;
-  let totalForeign = 0;
-  let singleCurrency = true;
-  const baseCurrency = invoice.currency;
+  const totalsByCurrency = new Map<string, number>();
 
   const itemRowsHtml = invoice.items
     .map((item, idx) => {
       const itemCurrency = item.currency || invoice.currency;
       const itemRate = item.exchange_rate || invoice.exchange_rate;
-      if (itemCurrency !== baseCurrency) singleCurrency = false;
-
       const subtotalForeign = item.quantity * item.unit_price_foreign;
       const subtotalVnd = subtotalForeign * itemRate;
       totalVnd += subtotalVnd;
-      if (itemCurrency === baseCurrency) {
-        totalForeign += subtotalForeign;
-      }
+      totalsByCurrency.set(itemCurrency, (totalsByCurrency.get(itemCurrency) ?? 0) + subtotalForeign);
 
       const safeUrl = sanitizeHttpUrl(item.product_url);
       const urlHtml = safeUrl
         ? `<a class="item-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Xem sản phẩm ↗</a>`
         : '';
       const noteHtml = item.note ? `<div class="item-note">${escapeHtml(item.note)}</div>` : '';
+
+      const rateCell = hasRate
+        ? `<td class="col-rate num" data-label="Tỷ giá">${formatNumber(itemRate, 2)}</td>`
+        : '';
+      const totalCell = hasRate
+        ? `<td class="col-total num" data-label="Thành tiền">
+            <div class="vnd-strong">${formatVnd(subtotalVnd)}</div>
+            <div class="foreign-sub">${formatNumber(subtotalForeign, 2)} ${escapeHtml(itemCurrency)}</div>
+          </td>`
+        : `<td class="col-total num" data-label="Thành tiền">
+            <div class="vnd-strong">${formatNumber(subtotalForeign, 2)} ${escapeHtml(itemCurrency)}</div>
+          </td>`;
 
       return `
         <tr>
@@ -108,14 +116,38 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
           </td>
           <td class="col-qty num" data-label="SL">${formatNumber(item.quantity, 2)}</td>
           <td class="col-price num" data-label="Đơn giá">${formatNumber(item.unit_price_foreign, 2)} ${escapeHtml(itemCurrency)}</td>
-          <td class="col-rate num" data-label="Tỷ giá">${formatNumber(itemRate, 2)}</td>
-          <td class="col-total num" data-label="Thành tiền">
-            <div class="vnd-strong">${formatVnd(subtotalVnd)}</div>
-            <div class="foreign-sub">${formatNumber(subtotalForeign, 2)} ${escapeHtml(itemCurrency)}</div>
-          </td>
+          ${rateCell}
+          ${totalCell}
         </tr>`;
     })
     .join('');
+
+  const rateBadge =
+    invoice.exchange_rate > 0
+      ? `${escapeHtml(invoice.currency)} · Tỷ giá ${formatNumber(invoice.exchange_rate, 2)}`
+      : escapeHtml(invoice.currency);
+
+  const summaryTotalsHtml = hasRate
+    ? `${
+        totalsByCurrency.size === 1
+          ? `<div class="summary-row">
+              <span class="muted">Tổng ngoại tệ (${escapeHtml(invoice.currency)})</span>
+              <span class="num">${formatNumber(totalsByCurrency.get(invoice.currency) ?? 0, 2)} ${escapeHtml(invoice.currency)}</span>
+            </div>`
+          : ''
+      }
+      <div class="summary-row summary-grand">
+        <span>Tổng cộng (VNĐ)</span>
+        <span class="num">${formatVnd(totalVnd)}</span>
+      </div>`
+    : Array.from(totalsByCurrency.entries())
+        .map(
+          ([curr, amt]) => `<div class="summary-row summary-grand">
+            <span>Tổng cộng (${escapeHtml(curr)})</span>
+            <span class="num">${formatNumber(amt, 2)} ${escapeHtml(curr)}</span>
+          </div>`,
+        )
+        .join('');
 
   const billPhotos = invoice.attachments.filter((a) => a.kind === 'bill');
   const productPhotos = invoice.attachments.filter((a) => a.kind === 'product');
@@ -136,7 +168,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
       <div>
         <div class="badge-row">
           <span class="badge badge-primary">${escapeHtml(invoice.code || 'HÓA ĐƠN')}</span>
-          <span class="badge">${escapeHtml(invoice.currency)} · Tỷ giá ${formatNumber(invoice.exchange_rate, 2)}</span>
+          <span class="badge">${rateBadge}</span>
         </div>
         <h1 class="receipt-title">Hóa đơn mua hàng hộ</h1>
         <p class="muted">Khách hàng: <strong>${escapeHtml(invoice.customer_label)}</strong></p>
@@ -157,12 +189,12 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
               <th>Sản phẩm</th>
               <th class="num">SL</th>
               <th class="num">Đơn giá</th>
-              <th class="num">Tỷ giá</th>
+              ${hasRate ? '<th class="num">Tỷ giá</th>' : ''}
               <th class="num">Thành tiền</th>
             </tr>
           </thead>
           <tbody>
-            ${itemRowsHtml || '<tr><td colspan="6" class="muted center">Chưa có sản phẩm nào.</td></tr>'}
+            ${itemRowsHtml || `<tr><td colspan="${hasRate ? 6 : 5}" class="muted center">Chưa có sản phẩm nào.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -172,18 +204,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
           <span class="muted">Số lượng mặt hàng</span>
           <span>${invoice.items.length} món</span>
         </div>
-        ${
-          singleCurrency
-            ? `<div class="summary-row">
-                <span class="muted">Tổng ngoại tệ (${escapeHtml(baseCurrency)})</span>
-                <span class="num">${formatNumber(totalForeign, 2)} ${escapeHtml(baseCurrency)}</span>
-              </div>`
-            : ''
-        }
-        <div class="summary-row summary-grand">
-          <span>Tổng cộng (VNĐ)</span>
-          <span class="num">${formatVnd(totalVnd)}</span>
-        </div>
+        ${summaryTotalsHtml}
       </div>
     </section>
 
