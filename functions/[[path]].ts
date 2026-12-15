@@ -273,9 +273,22 @@ export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
         if (!body.customer_label || !String(body.customer_label).trim()) {
           return jsonResponse({ error: 'Vui lòng nhập tên hoặc mã khách hàng.' }, 400);
         }
-        const invoice = await updateInvoice(env.DB, id, body);
-        if (!invoice) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
-        return jsonResponse({ invoice });
+        try {
+          const invoice = await updateInvoice(env.DB, id, body);
+          if (!invoice) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+          return jsonResponse({ invoice });
+        } catch (err) {
+          if (err && typeof err === 'object' && 'code' in err && err.code === 'CONFLICT') {
+            return jsonResponse(
+              {
+                error: 'Hóa đơn đã được cập nhật ở nơi khác. Đang tải lại bản mới nhất...',
+                code: 'CONFLICT',
+              },
+              409,
+            );
+          }
+          throw err;
+        }
       }
       if (method === 'DELETE') {
         const ok = await deleteInvoice(env.DB, id);

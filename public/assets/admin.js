@@ -60,7 +60,10 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || `Lỗi ${res.status}`);
+      const err = new Error(data.error || `Lỗi ${res.status}`);
+      err.status = res.status;
+      err.code = data.code;
+      throw err;
     }
     return data;
   }
@@ -282,6 +285,7 @@
         state.form = {
           id: inv.id,
           token: inv.token,
+          updated_at: inv.updated_at,
           code: inv.code,
           customer_label: inv.customer_label,
           currency: inv.currency,
@@ -718,6 +722,7 @@
                   note: f.intl_shipping.note,
                 },
           is_active: f.is_active,
+          expected_updated_at: f.updated_at || undefined,
           items: validItems.map((it) => ({
             name: it.name,
             product_url: it.product_url,
@@ -749,6 +754,7 @@
         state.form = {
           id: saved.id,
           token: saved.token,
+          updated_at: saved.updated_at,
           code: saved.code,
           customer_label: saved.customer_label,
           currency: saved.currency,
@@ -767,7 +773,47 @@
         };
         showToast('Đã lưu hóa đơn!');
       } catch (err) {
-        showToast(err.message);
+        if (err.status === 409 && f.id) {
+          try {
+            const latest = await api(`/api/admin/invoices/${f.id}`);
+            const inv = latest.invoice;
+            state.form = {
+              id: inv.id,
+              token: inv.token,
+              updated_at: inv.updated_at,
+              code: inv.code,
+              customer_label: inv.customer_label,
+              currency: inv.currency,
+              exchange_rate: inv.exchange_rate,
+              note: inv.note,
+              intl_shipping: inv.intl_shipping
+                ? {
+                    status: inv.intl_shipping.status || 'pending',
+                    amount: inv.intl_shipping.amount ?? '',
+                    currency: inv.intl_shipping.currency || 'VND',
+                    tracking_code: inv.intl_shipping.tracking_code || '',
+                    weight: inv.intl_shipping.weight || '',
+                    note: inv.intl_shipping.note || '',
+                  }
+                : { status: 'none', amount: '', currency: 'VND', tracking_code: '', weight: '', note: '' },
+              is_active: Boolean(inv.is_active),
+              items: (inv.items || []).map((it) => ({
+                name: it.name,
+                product_url: it.product_url || '',
+                quantity: it.quantity,
+                unit_price_foreign: it.unit_price_foreign,
+                exchange_rate: it.exchange_rate ?? '',
+                note: it.note || '',
+              })),
+              attachments: inv.attachments || [],
+            };
+            showToast('Hóa đơn đã có cập nhật mới — đã tự tải lại bản mới nhất (chưa ghi đè)!');
+          } catch {
+            showToast(err.message);
+          }
+        } else {
+          showToast(err.message);
+        }
       } finally {
         state.saving = false;
         render();

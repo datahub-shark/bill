@@ -238,8 +238,17 @@ export async function updateInvoice(
   input: InvoiceInput,
 ): Promise<InvoiceDetail | null> {
   await ensureIntlShippingColumn(db);
-  const existing = await db.prepare('SELECT id FROM invoices WHERE id = ?').bind(id).first<{ id: string }>();
+  const existing = await db
+    .prepare('SELECT id, updated_at FROM invoices WHERE id = ?')
+    .bind(id)
+    .first<{ id: string; updated_at: string }>();
   if (!existing) return null;
+
+  if (input.expected_updated_at && existing.updated_at !== input.expected_updated_at) {
+    const err = new Error('CONFLICT') as Error & { code?: string };
+    err.code = 'CONFLICT';
+    throw err;
+  }
 
   const ts = nowIso();
   const currency = (input.currency || 'JPY').trim().toUpperCase();
@@ -346,15 +355,13 @@ export async function addAttachment(
     input.kind === 'product' ? 'product' : input.kind === 'shipping' ? 'shipping' : 'bill';
   const caption = (input.caption || '').trim();
 
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO invoice_attachments (id, invoice_id, kind, caption, mime_type, size_bytes, data_base64, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-      )
-      .bind(id, invoiceId, kind, caption, input.mime_type, sizeBytes, input.data_base64, ts),
-    db.prepare('UPDATE invoices SET updated_at = ? WHERE id = ?').bind(ts, invoiceId),
-  ]);
+  await db
+    .prepare(
+      `INSERT INTO invoice_attachments (id, invoice_id, kind, caption, mime_type, size_bytes, data_base64, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    )
+    .bind(id, invoiceId, kind, caption, input.mime_type, sizeBytes, input.data_base64, ts)
+    .run();
 
   return {
     id,
@@ -387,14 +394,10 @@ export async function updateAttachment(
       : existing.kind;
   const caption =
     input.caption !== undefined ? String(input.caption).trim() : existing.caption;
-  const ts = nowIso();
-
-  await db.batch([
-    db
-      .prepare('UPDATE invoice_attachments SET kind = ?, caption = ? WHERE id = ?')
-      .bind(kind, caption, attachmentId),
-    db.prepare('UPDATE invoices SET updated_at = ? WHERE id = ?').bind(ts, existing.invoice_id),
-  ]);
+  await db
+    .prepare('UPDATE invoice_attachments SET kind = ?, caption = ? WHERE id = ?')
+    .bind(kind, caption, attachmentId)
+    .run();
 
   return {
     ...existing,

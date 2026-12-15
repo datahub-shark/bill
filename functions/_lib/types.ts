@@ -89,6 +89,7 @@ export interface InvoiceInput {
   exchange_rate: number;
   note?: string;
   intl_shipping?: Partial<IntlShipping> | null;
+  expected_updated_at?: string;
   is_active?: boolean;
   items: InvoiceItemInput[];
 }
