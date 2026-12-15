@@ -200,7 +200,10 @@
   function renderLogin() {
     appEl.innerHTML = `
       <div class="card login-card">
-        <h1 style="margin:0 0 6px;font-size:1.3rem;">Đăng nhập quản lý hóa đơn</h1>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <h1 style="margin:0;font-size:1.3rem;">Đăng nhập quản lý hóa đơn</h1>
+          <button type="button" class="btn btn-sm" data-theme-toggle>🌙 Tối</button>
+        </div>
         <p class="muted small" style="margin:0 0 16px;">Trang nội bộ chỉ dành cho người bán.</p>
         <form id="login-form">
           <div class="field" style="margin-bottom:12px;">
@@ -272,7 +275,8 @@
     appEl.innerHTML = `
       <div class="admin-topbar">
         <h1>Quản lý hóa đơn mua hàng hộ</h1>
-        <div style="display:flex;gap:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" data-theme-toggle>🌙 Tối</button>
           <button type="button" id="btn-new" class="btn btn-primary">+ Tạo hóa đơn mới</button>
           <button type="button" id="btn-logout" class="btn">Đăng xuất</button>
         </div>
@@ -431,7 +435,10 @@
     appEl.innerHTML = `
       <div class="admin-topbar">
         <h1>${f.id ? 'Chỉnh sửa hóa đơn' : 'Tạo hóa đơn mới'}</h1>
-        <button type="button" id="btn-back" class="btn">← Quay lại danh sách</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" data-theme-toggle>🌙 Tối</button>
+          <button type="button" id="btn-back" class="btn">← Quay lại danh sách</button>
+        </div>
       </div>
 
       ${linkBarHtml}
@@ -853,13 +860,12 @@
   function render() {
     if (!state.authenticated) {
       renderLogin();
-      return;
-    }
-    if (state.view === 'form') {
+    } else if (state.view === 'form') {
       renderForm();
     } else {
       renderList();
     }
+    if (window.syncThemeButtons) window.syncThemeButtons();
   }
 
   (async function init() {

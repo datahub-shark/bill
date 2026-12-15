@@ -23,6 +23,8 @@ function formatDateVi(iso: string): string {
   }
 }
 
+const THEME_INIT_SCRIPT = `<script>(function(){try{var t=localStorage.getItem('muaho_theme');if(t==='dark'||(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.setAttribute('data-theme','dark');}}catch(e){}})();</script>`;
+
 export function renderNotFoundPage(): string {
   return `<!doctype html>
 <html lang="vi">
@@ -32,6 +34,7 @@ export function renderNotFoundPage(): string {
   <meta name="robots" content="noindex, nofollow, noarchive" />
   <meta name="referrer" content="no-referrer" />
   <title>Không tìm thấy trang</title>
+  ${THEME_INIT_SCRIPT}
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body class="bg-slate">
@@ -141,11 +144,16 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         <span class="num">${formatVnd(totalVnd)}</span>
       </div>`
     : Array.from(totalsByCurrency.entries())
-        .map(
-          ([curr, amt]) => `<div class="summary-row summary-grand">
-            <span>Tổng cộng (${escapeHtml(curr)})</span>
-            <span class="num">${formatNumber(amt, 2)} ${escapeHtml(curr)}</span>
-          </div>`,
+        .map(([curr, amt]) =>
+          curr === 'VND'
+            ? `<div class="summary-row summary-grand">
+                <span>Tổng cộng (VNĐ)</span>
+                <span class="num">${formatVnd(amt)}</span>
+              </div>`
+            : `<div class="summary-row">
+                <span class="muted">Tổng giá tham khảo (${escapeHtml(curr)})</span>
+                <span class="num">${formatNumber(amt, 2)} ${escapeHtml(curr)}</span>
+              </div>`,
         )
         .join('');
 
@@ -239,12 +247,21 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
       .join(' + ');
   }
 
+  const hasGrandOverride =
+    invoice.grand_total_vnd !== null &&
+    invoice.grand_total_vnd !== undefined &&
+    Number.isFinite(invoice.grand_total_vnd);
+
   const grandSub =
-    ship && ship.status === 'pending' && ship.amount === null
-      ? 'Tiền hàng (chưa gồm phí vận chuyển quốc tế đang chờ về kho)'
-      : ship && ship.amount !== null
-        ? 'Bao gồm tiền hàng + phí vận chuyển quốc tế'
-        : 'Tổng giá trị đơn hàng';
+    hasGrandOverride && ship && ship.amount !== null && ship.currency === 'VND' && (invoice.grand_total_vnd ?? 0) >= ship.amount
+      ? `Tiền hàng theo bill: ${formatVnd((invoice.grand_total_vnd ?? 0) - ship.amount)} + VCQT: ${formatVnd(ship.amount)}`
+      : hasGrandOverride && ship && ship.status === 'pending' && ship.amount === null
+        ? 'Tiền hàng theo bill VNĐ (chưa gồm phí vận chuyển quốc tế đang chờ về kho)'
+        : ship && ship.status === 'pending' && ship.amount === null
+          ? 'Tiền hàng (chưa gồm phí vận chuyển quốc tế đang chờ về kho)'
+          : ship && ship.amount !== null
+            ? 'Bao gồm tiền hàng + phí vận chuyển quốc tế'
+            : 'Tổng giá trị đơn hàng';
 
   const grandBannerHtml = `
     <section class="card section-card grand-total-banner">
@@ -263,6 +280,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
   <meta name="robots" content="noindex, nofollow, noarchive" />
   <meta name="referrer" content="no-referrer" />
   <title>Hóa đơn mua hàng hộ</title>
+  ${THEME_INIT_SCRIPT}
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body class="bg-slate">
@@ -277,7 +295,8 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         <p class="muted">Khách hàng: <strong>${escapeHtml(invoice.customer_label)}</strong></p>
         <p class="muted small">Cập nhật: ${escapeHtml(formatDateVi(invoice.updated_at))}</p>
       </div>
-      <div class="no-print">
+      <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" data-theme-toggle>🌙 Tối</button>
         <button type="button" class="btn btn-secondary" onclick="window.print()">In / Lưu PDF</button>
       </div>
     </header>
@@ -332,6 +351,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
     <p id="lightbox-caption" class="lightbox-caption"></p>
   </div>
 
+  <script src="/assets/theme.js"></script>
   <script>
     (function () {
       const lb = document.getElementById('lightbox');
@@ -369,6 +389,7 @@ export function renderAdminPage(): string {
   <meta name="robots" content="noindex, nofollow, noarchive" />
   <meta name="referrer" content="no-referrer" />
   <title>Quản lý hóa đơn</title>
+  ${THEME_INIT_SCRIPT}
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body class="bg-slate">
@@ -376,6 +397,7 @@ export function renderAdminPage(): string {
     <div class="card center-loading">Đang tải...</div>
   </div>
   <div id="toast" class="toast hidden"></div>
+  <script src="/assets/theme.js"></script>
   <script src="/assets/admin.js"></script>
 </body>
 </html>`;
