@@ -7,7 +7,7 @@
     {
       "binding": "DB",
       "database_name": "muaho-invoices-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "cac09e59-bdec-4590-85dc-8ad112b454ff",
       "migrations_dir": "migrations"
     }
   ]
