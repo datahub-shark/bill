@@ -53,3 +53,11 @@ npm run deploy
 1. Vào project Pages vừa tạo → **Settings → Functions → D1 database bindings** → thêm binding tên `DB` trỏ tới `muaho-invoices-db` (cho cả Production và Preview).
 2. Vào **Settings → Environment variables** → thêm biến **Encrypted** tên `ADMIN_PASSWORD` (mật khẩu đăng nhập trang `/admin`) và `SESSION_SECRET` (chuỗi ngẫu nhiên bất kỳ).
 3. Deploy lại 1 lần để nhận biến môi trường mới, sau đó truy cập `https://<ten-du-an>.pages.dev/admin`.
+
+---
+
+## 3. Cập nhật nhanh bằng trợ lý AI (gửi ảnh bill trong chat)
+
+1. Mở file `.env.remote` (đã được gitignore) và điền `ADMIN_PASSWORD` của bạn.
+2. Khi cần tạo/sửa hóa đơn, chỉ cần gửi ảnh giao dịch + tên khách hàng cho trợ lý AI; trợ lý sẽ dùng `scripts/invoice-cli.mjs` (`list`, `get`, `create`, `update`, `attach`, `delete`) để đẩy dữ liệu và ảnh lên thẳng web.
+

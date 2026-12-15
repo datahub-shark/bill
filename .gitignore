@@ -1,5 +1,7 @@
 node_modules/
 .wrangler/
 .dev.vars
+.env.remote
+.env*.local
 dist/
 .DS_Store
