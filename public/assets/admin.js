@@ -77,6 +77,14 @@
       currency: 'CNY',
       exchange_rate: 0,
       note: '',
+      intl_shipping: {
+        status: 'pending',
+        amount: '',
+        currency: 'VND',
+        tracking_code: '',
+        weight: '',
+        note: '',
+      },
       is_active: true,
       items: [
         { name: '', product_url: '', quantity: 1, unit_price_foreign: 0, exchange_rate: '', note: '' },
@@ -193,12 +201,16 @@
         const activeBadge = inv.is_active
           ? '<span class="badge badge-success">Đang mở</span>'
           : '<span class="badge badge-warn">Đã tạm khóa</span>';
+        const shipBadge = inv.intl_shipping
+          ? `<span class="badge">${inv.intl_shipping.status === 'paid' ? 'VCQT: Đã TT' : inv.intl_shipping.status === 'billed' ? 'VCQT: Chờ TT' : 'VCQT: Chờ về kho'}</span>`
+          : '';
         return `
           <div class="invoice-row">
             <div>
               <div class="badge-row" style="margin-bottom:4px;">
                 <span class="badge badge-primary">${esc(inv.code || 'HÓA ĐƠN')}</span>
                 ${activeBadge}
+                ${shipBadge}
                 <span class="badge">${inv.item_count} món · ${inv.attachment_count} ảnh</span>
               </div>
               <div><strong>${esc(inv.customer_label)}</strong> — <span class="num">${inv.exchange_rate > 0 ? fmtVnd(inv.total_vnd) : `${fmtNum(inv.total_foreign)} ${esc(inv.currency)}`}</span></div>
@@ -275,6 +287,16 @@
           currency: inv.currency,
           exchange_rate: inv.exchange_rate,
           note: inv.note,
+          intl_shipping: inv.intl_shipping
+            ? {
+                status: inv.intl_shipping.status || 'pending',
+                amount: inv.intl_shipping.amount ?? '',
+                currency: inv.intl_shipping.currency || 'VND',
+                tracking_code: inv.intl_shipping.tracking_code || '',
+                weight: inv.intl_shipping.weight || '',
+                note: inv.intl_shipping.note || '',
+              }
+            : { status: 'none', amount: '', currency: 'VND', tracking_code: '', weight: '', note: '' },
           is_active: Boolean(inv.is_active),
           items: (inv.items || []).map((it) => ({
             name: it.name,
@@ -360,7 +382,7 @@
       <div class="admin-att-card">
         <img src="/api/admin/attachments/${esc(att.id)}" alt="${esc(att.caption)}" loading="lazy" />
         <div class="admin-att-meta">
-          <span>${att.kind === 'bill' ? 'Bill' : 'Hàng'}</span>
+          <span>${att.kind === 'bill' ? 'Bill' : att.kind === 'shipping' ? 'VCQT' : 'Hàng'}</span>
           <button type="button" class="btn btn-sm btn-danger" data-del-att="${esc(att.id)}">Xóa</button>
         </div>
       </div>`,
@@ -431,6 +453,41 @@
             ${state.saving ? 'Đang lưu...' : 'Lưu hóa đơn'}
           </button>
         </div>
+
+        <hr style="border:0;border-top:1px solid var(--border);margin:18px 0;" />
+        <h2 class="section-title">Vận chuyển quốc tế (Thanh toán lần 2)</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label>Trạng thái VCQT</label>
+            <select id="s-status" class="select">
+              <option value="none" ${f.intl_shipping.status === 'none' ? 'selected' : ''}>Không hiển thị mục này</option>
+              <option value="pending" ${f.intl_shipping.status === 'pending' ? 'selected' : ''}>Chờ hàng về kho / Hải quan</option>
+              <option value="billed" ${f.intl_shipping.status === 'billed' ? 'selected' : ''}>Chờ thanh toán cước</option>
+              <option value="paid" ${f.intl_shipping.status === 'paid' ? 'selected' : ''}>Đã thanh toán</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Phí VCQT (để trống nếu chưa có)</label>
+            <input id="s-amount" type="number" step="any" min="0" class="input num" placeholder="VD: 85000" value="${esc(f.intl_shipping.amount)}" />
+          </div>
+          <div class="field">
+            <label>Tiền tệ VCQT</label>
+            <select id="s-currency" class="select">
+              ${['VND', 'CNY', 'JPY', 'USD', 'KRW'].map((c) => `<option value="${c}" ${f.intl_shipping.currency === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Mã vận đơn / Cân nặng</label>
+            <div style="display:flex;gap:6px;">
+              <input id="s-tracking" class="input" placeholder="Mã vận đơn" value="${esc(f.intl_shipping.tracking_code)}" />
+              <input id="s-weight" class="input" style="max-width:110px;" placeholder="VD: 1.2 kg" value="${esc(f.intl_shipping.weight)}" />
+            </div>
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>Ghi chú VCQT</label>
+          <input id="s-note" class="input" placeholder="VD: Thanh toán khi hàng đến hải quan..." value="${esc(f.intl_shipping.note)}" />
+        </div>
       </form>
 
       <section class="card section-card">
@@ -440,6 +497,7 @@
             <label>Loại ảnh</label>
             <select id="att-kind" class="select">
               <option value="bill">Ảnh bill mua hàng</option>
+              <option value="shipping">Ảnh bill vận chuyển quốc tế</option>
               <option value="product">Ảnh hàng thực tế</option>
             </select>
           </div>
@@ -497,6 +555,12 @@
       document.getElementById('live-total').textContent = computeFormTotal();
     });
     document.getElementById('f-note').addEventListener('input', (e) => (f.note = e.target.value));
+    document.getElementById('s-status').addEventListener('change', (e) => (f.intl_shipping.status = e.target.value));
+    document.getElementById('s-amount').addEventListener('input', (e) => (f.intl_shipping.amount = e.target.value));
+    document.getElementById('s-currency').addEventListener('change', (e) => (f.intl_shipping.currency = e.target.value));
+    document.getElementById('s-tracking').addEventListener('input', (e) => (f.intl_shipping.tracking_code = e.target.value));
+    document.getElementById('s-weight').addEventListener('input', (e) => (f.intl_shipping.weight = e.target.value));
+    document.getElementById('s-note').addEventListener('input', (e) => (f.intl_shipping.note = e.target.value));
 
     document.getElementById('btn-add-item').addEventListener('click', () => {
       f.items.push({ name: '', product_url: '', quantity: 1, unit_price_foreign: 0, exchange_rate: '', note: '' });
@@ -603,6 +667,17 @@
           currency: f.currency,
           exchange_rate: Number(f.exchange_rate) >= 0 ? Number(f.exchange_rate) : 0,
           note: f.note,
+          intl_shipping:
+            f.intl_shipping.status === 'none'
+              ? null
+              : {
+                  status: f.intl_shipping.status,
+                  amount: f.intl_shipping.amount !== '' ? Number(f.intl_shipping.amount) : null,
+                  currency: f.intl_shipping.currency,
+                  tracking_code: f.intl_shipping.tracking_code,
+                  weight: f.intl_shipping.weight,
+                  note: f.intl_shipping.note,
+                },
           is_active: f.is_active,
           items: validItems.map((it) => ({
             name: it.name,

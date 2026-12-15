@@ -150,7 +150,71 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         .join('');
 
   const billPhotos = invoice.attachments.filter((a) => a.kind === 'bill');
+  const shippingPhotos = invoice.attachments.filter((a) => a.kind === 'shipping');
   const productPhotos = invoice.attachments.filter((a) => a.kind === 'product');
+
+  const ship = invoice.intl_shipping;
+  let intlShippingHtml = '';
+  if (ship || shippingPhotos.length > 0) {
+    const statusMap = {
+      pending: { label: 'Chờ hàng về kho / Hải quan', cls: 'badge-warn' },
+      billed: { label: 'Chờ thanh toán cước', cls: 'badge-primary' },
+      paid: { label: 'Đã thanh toán', cls: 'badge-success' },
+    };
+    const st = statusMap[ship?.status ?? 'pending'];
+    const feeText =
+      ship && ship.amount !== null
+        ? ship.currency === 'VND'
+          ? formatVnd(ship.amount)
+          : `${formatNumber(ship.amount, 2)} ${escapeHtml(ship.currency)}`
+        : 'Chưa có (chờ hàng đến kho / hải quan)';
+
+    const shippingPhotosHtml =
+      shippingPhotos.length > 0
+        ? `<div class="photo-grid" style="margin-top:14px;">${shippingPhotos
+            .map((att) => {
+              const src = `/v/${encodeURIComponent(invoice.token)}/img/${encodeURIComponent(att.id)}`;
+              const caption = att.caption ? escapeHtml(att.caption) : '';
+              return `<figure class="photo-card">
+                <button type="button" class="photo-trigger" data-lightbox-src="${src}" data-lightbox-caption="${caption}">
+                  <img src="${src}" alt="${caption || 'Ảnh bill vận chuyển quốc tế'}" loading="lazy" />
+                </button>
+                ${caption ? `<figcaption>${caption}</figcaption>` : ''}
+              </figure>`;
+            })
+            .join('')}</div>`
+        : '';
+
+    intlShippingHtml = `
+      <section class="card section-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <h2 class="section-title" style="margin:0;">Vận chuyển quốc tế (Thanh toán lần 2)</h2>
+          <span class="badge ${st.cls}">${st.label}</span>
+        </div>
+        <div class="summary-box" style="margin-left:0;max-width:100%;">
+          <div class="summary-row">
+            <span class="muted">Phí vận chuyển quốc tế</span>
+            <span class="num" style="font-weight:700;color:var(--primary);">${feeText}</span>
+          </div>
+          ${
+            ship?.tracking_code
+              ? `<div class="summary-row"><span class="muted">Mã vận đơn</span><span>${escapeHtml(ship.tracking_code)}</span></div>`
+              : ''
+          }
+          ${
+            ship?.weight
+              ? `<div class="summary-row"><span class="muted">Cân nặng</span><span>${escapeHtml(ship.weight)}</span></div>`
+              : ''
+          }
+          ${
+            ship?.note
+              ? `<div class="summary-row"><span class="muted">Ghi chú</span><span>${escapeHtml(ship.note)}</span></div>`
+              : ''
+          }
+        </div>
+        ${shippingPhotosHtml}
+      </section>`;
+  }
 
   return `<!doctype html>
 <html lang="vi">
@@ -217,7 +281,8 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         : ''
     }
 
-    ${renderAttachmentGrid(billPhotos, invoice.token, 'Ảnh bill mua hàng')}
+    ${intlShippingHtml}
+    ${renderAttachmentGrid(billPhotos, invoice.token, 'Ảnh bill mua hàng (Lần 1)')}
     ${renderAttachmentGrid(productPhotos, invoice.token, 'Ảnh hàng thực tế')}
   </main>
 

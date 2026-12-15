@@ -147,7 +147,7 @@ async function uploadAttachments(siteUrl, cookie, invoiceId, attachments) {
     const res = await api(siteUrl, cookie, `/api/admin/invoices/${invoiceId}/attachments`, {
       method: 'POST',
       body: JSON.stringify({
-        kind: att.kind === 'product' ? 'product' : 'bill',
+        kind: att.kind === 'product' ? 'product' : att.kind === 'shipping' ? 'shipping' : 'bill',
         caption: att.caption || '',
         mime_type: img.mime_type,
         data_base64: img.data_base64,
@@ -267,7 +267,7 @@ async function main() {
 
   if (cmd === 'attach') {
     if (!args[0] || !args[1] || !args[2]) {
-      throw new Error('Thiếu <id-or-code> <bill|product> <image-path> [caption]');
+      throw new Error('Thiếu <id-or-code> <bill|shipping|product> <image-path> [caption]');
     }
     const id = await resolveInvoiceId(siteUrl, cookie, args[0]);
     const uploaded = await uploadAttachments(siteUrl, cookie, id, [

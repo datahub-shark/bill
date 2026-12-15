@@ -4,6 +4,18 @@ export interface Env {
   SESSION_SECRET?: string;
 }
 
+export type AttachmentKind = 'bill' | 'shipping' | 'product';
+export type IntlShippingStatus = 'pending' | 'billed' | 'paid';
+
+export interface IntlShipping {
+  status: IntlShippingStatus;
+  amount: number | null;
+  currency: string;
+  tracking_code: string;
+  weight: string;
+  note: string;
+}
+
 export interface InvoiceRow {
   id: string;
   token: string;
@@ -12,6 +24,7 @@ export interface InvoiceRow {
   currency: string;
   exchange_rate: number;
   note: string;
+  intl_shipping_json?: string;
   is_active: number;
   created_at: string;
   updated_at: string;
@@ -33,7 +46,7 @@ export interface InvoiceItemRow {
 export interface AttachmentMetaRow {
   id: string;
   invoice_id: string;
-  kind: 'bill' | 'product';
+  kind: AttachmentKind;
   caption: string;
   mime_type: string;
   size_bytes: number;
@@ -50,11 +63,13 @@ export interface InvoiceSummary extends InvoiceRow {
   attachment_count: number;
   total_vnd: number;
   total_foreign: number;
+  intl_shipping: IntlShipping | null;
 }
 
 export interface InvoiceDetail extends InvoiceRow {
   items: InvoiceItemRow[];
   attachments: AttachmentMetaRow[];
+  intl_shipping: IntlShipping | null;
 }
 
 export interface InvoiceItemInput {
@@ -73,12 +88,13 @@ export interface InvoiceInput {
   currency: string;
   exchange_rate: number;
   note?: string;
+  intl_shipping?: Partial<IntlShipping> | null;
   is_active?: boolean;
   items: InvoiceItemInput[];
 }
 
 export interface AttachmentInput {
-  kind: 'bill' | 'product';
+  kind: AttachmentKind;
   caption?: string;
   mime_type: string;
   data_base64: string;
