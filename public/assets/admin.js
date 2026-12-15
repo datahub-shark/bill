@@ -241,6 +241,9 @@
       );
     });
 
+    const activeCount = state.invoices.filter((i) => i.is_active).length;
+    const totalPhotos = state.invoices.reduce((sum, i) => sum + (i.attachment_count || 0), 0);
+
     const rowsHtml = filtered
       .map((inv) => {
         const activeBadge = inv.is_active
@@ -249,6 +252,10 @@
         const shipBadge = inv.intl_shipping
           ? `<span class="badge">${inv.intl_shipping.status === 'paid' ? 'VCQT: Đã TT' : inv.intl_shipping.status === 'billed' ? 'VCQT: Chờ TT' : 'VCQT: Chờ về kho'}</span>`
           : '';
+        const hasGrand = inv.grand_total_vnd !== null && inv.grand_total_vnd !== undefined;
+        const displayTotal = hasGrand
+          ? `<span class="num" style="color:var(--danger);font-weight:700;">${fmtVnd(inv.grand_total_vnd)}</span>`
+          : `<span class="num">${inv.exchange_rate > 0 ? fmtVnd(inv.total_vnd) : `${fmtNum(inv.total_foreign)} ${esc(inv.currency)}`}</span>`;
         return `
           <div class="invoice-row">
             <div>
@@ -258,7 +265,7 @@
                 ${shipBadge}
                 <span class="badge">${inv.item_count} món · ${inv.attachment_count} ảnh</span>
               </div>
-              <div><strong>${esc(inv.customer_label)}</strong> — <span class="num">${inv.exchange_rate > 0 ? fmtVnd(inv.total_vnd) : `${fmtNum(inv.total_foreign)} ${esc(inv.currency)}`}</span></div>
+              <div><strong>${esc(inv.customer_label)}</strong> — ${displayTotal}</div>
               <div class="muted small">${esc(inv.currency)} ${inv.exchange_rate > 0 ? `(tỷ giá ${inv.exchange_rate})` : '(ghi nguyên giá gốc)'}</div>
             </div>
             <div class="invoice-row-actions">
@@ -279,6 +286,21 @@
           <button type="button" class="btn" data-theme-toggle>🌙 Tối</button>
           <button type="button" id="btn-new" class="btn btn-primary">+ Tạo hóa đơn mới</button>
           <button type="button" id="btn-logout" class="btn">Đăng xuất</button>
+        </div>
+      </div>
+
+      <div class="admin-kpi-grid">
+        <div class="kpi-item">
+          <span class="kpi-label">Tổng hóa đơn</span>
+          <span class="kpi-value">${state.invoices.length}</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">Link đang mở</span>
+          <span class="kpi-value" style="color:var(--success);">${activeCount}</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">Tổng ảnh đính kèm</span>
+          <span class="kpi-value">${totalPhotos}</span>
         </div>
       </div>
 
@@ -315,7 +337,14 @@
     });
 
     appEl.querySelectorAll('[data-copy]').forEach((btn) => {
-      btn.addEventListener('click', () => copyText(customerUrl(btn.getAttribute('data-copy'))));
+      btn.addEventListener('click', () => {
+        copyText(customerUrl(btn.getAttribute('data-copy')));
+        const orig = btn.textContent;
+        btn.textContent = '✓ Đã copy';
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 1500);
+      });
     });
 
     appEl.querySelectorAll('[data-edit]').forEach((btn) => {
@@ -369,18 +398,51 @@
     ).join('');
 
     const itemRowsHtml = f.items
-      .map(
-        (it, idx) => `
-      <div class="item-editor-row" data-idx="${idx}">
-        <input class="input" data-field="name" placeholder="Tên sản phẩm *" value="${esc(it.name)}" />
-        <input class="input" data-field="product_url" placeholder="Link sản phẩm (https://...)" value="${esc(it.product_url)}" />
-        <input class="input num" data-field="quantity" type="number" step="any" min="0" placeholder="SL" value="${esc(it.quantity)}" />
-        <input class="input num" data-field="unit_price_foreign" type="number" step="any" min="0" placeholder="Đơn giá" value="${esc(it.unit_price_foreign)}" />
-        <input class="input num" data-field="exchange_rate" type="number" step="any" min="0" placeholder="Tỷ giá riêng" value="${esc(it.exchange_rate)}" />
-        <input class="input" data-field="note" placeholder="Ghi chú món" value="${esc(it.note)}" />
-        <button type="button" class="btn btn-sm btn-danger" data-rm-item="${idx}" title="Xóa dòng">✕</button>
-      </div>`,
-      )
+      .map((it, idx) => {
+        const qty = Number(it.quantity) || 0;
+        const price = Number(it.unit_price_foreign) || 0;
+        const baseRate = Number(f.exchange_rate) || 0;
+        const rate = it.exchange_rate !== '' && Number(it.exchange_rate) > 0 ? Number(it.exchange_rate) : baseRate;
+        const rowTotal = rate > 0 ? fmtVnd(qty * price * rate) : `${fmtNum(qty * price)} ${esc(f.currency)}`;
+        return `
+      <div class="item-card" data-idx="${idx}">
+        <div class="item-card-head">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="idx-pill">${idx + 1}</span>
+            <span class="badge" data-row-total="${idx}">${rowTotal}</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" data-rm-item="${idx}" title="Xóa dòng">✕ Xóa</button>
+        </div>
+        <div class="item-card-grid-top">
+          <div>
+            <label class="micro-label">Tên sản phẩm *</label>
+            <input class="input" data-field="name" placeholder="VD: Module camera nội soi..." value="${esc(it.name)}" />
+          </div>
+          <div>
+            <label class="micro-label">Link sản phẩm</label>
+            <input class="input" data-field="product_url" placeholder="https://item.taobao.com/..." value="${esc(it.product_url)}" />
+          </div>
+        </div>
+        <div class="item-card-grid-bot">
+          <div>
+            <label class="micro-label">Số lượng</label>
+            <input class="input num" data-field="quantity" type="number" step="any" min="0" value="${esc(it.quantity)}" />
+          </div>
+          <div>
+            <label class="micro-label">Đơn giá (${esc(f.currency)})</label>
+            <input class="input num" data-field="unit_price_foreign" type="number" step="any" min="0" value="${esc(it.unit_price_foreign)}" />
+          </div>
+          <div>
+            <label class="micro-label">Tỷ giá riêng</label>
+            <input class="input num" data-field="exchange_rate" type="number" step="any" min="0" placeholder="Mặc định" value="${esc(it.exchange_rate)}" />
+          </div>
+          <div>
+            <label class="micro-label">Ghi chú / Phân loại</label>
+            <input class="input" data-field="note" placeholder="VD: Màu đen, 1 mét..." value="${esc(it.note)}" />
+          </div>
+        </div>
+      </div>`;
+      })
       .join('');
 
     const linkBarHtml = f.token
@@ -410,6 +472,7 @@
           <input class="input" data-att-caption="${esc(att.id)}" placeholder="Chú thích ảnh..." value="${esc(att.caption)}" />
           <div class="admin-att-actions">
             <button type="button" class="btn btn-sm btn-primary" data-save-att="${esc(att.id)}">Lưu ảnh</button>
+            <span class="dirty-dot ${att._dirty ? '' : 'hidden'}" data-dirty-badge="${esc(att.id)}">Chưa lưu</span>
             <button type="button" class="btn btn-sm btn-danger" data-del-att="${esc(att.id)}">Xóa</button>
           </div>
         </div>
@@ -481,12 +544,12 @@
         </div>
         <div id="items-container">${itemRowsHtml}</div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;flex-wrap:wrap;gap:10px;">
+        <div class="sticky-save-bar">
           <div style="font-size:1.05rem;">
             Tổng tạm tính: <strong id="live-total" style="color:var(--primary);">${computeFormTotal()}</strong>
           </div>
           <button type="submit" id="btn-save" class="btn btn-primary" ${state.saving ? 'disabled' : ''}>
-            ${state.saving ? 'Đang lưu...' : 'Lưu hóa đơn'}
+            ${state.saving ? 'Đang lưu...' : '💾 Lưu hóa đơn'}
           </button>
         </div>
 
@@ -604,11 +667,20 @@
       render();
     });
 
-    appEl.querySelectorAll('.item-editor-row').forEach((row) => {
+    appEl.querySelectorAll('.item-card').forEach((row) => {
       const idx = Number(row.getAttribute('data-idx'));
       row.querySelectorAll('[data-field]').forEach((inp) => {
         inp.addEventListener('input', (e) => {
           f.items[idx][inp.getAttribute('data-field')] = e.target.value;
+          const it = f.items[idx];
+          const qty = Number(it.quantity) || 0;
+          const price = Number(it.unit_price_foreign) || 0;
+          const baseRate = Number(f.exchange_rate) || 0;
+          const rate = it.exchange_rate !== '' && Number(it.exchange_rate) > 0 ? Number(it.exchange_rate) : baseRate;
+          const rowBadge = row.querySelector(`[data-row-total="${idx}"]`);
+          if (rowBadge) {
+            rowBadge.textContent = rate > 0 ? fmtVnd(qty * price * rate) : `${fmtNum(qty * price)} ${f.currency}`;
+          }
           document.getElementById('live-total').textContent = computeFormTotal();
         });
       });
@@ -641,6 +713,8 @@
           });
           const idx = f.attachments.findIndex((a) => a.id === attId);
           if (idx !== -1) f.attachments[idx] = { ...res.attachment, _dirty: false };
+          const dirtyEl = appEl.querySelector(`[data-dirty-badge="${attId}"]`);
+          if (dirtyEl) dirtyEl.classList.add('hidden');
           showToast('Đã lưu chú thích ảnh');
         } catch (err) {
           showToast(err.message);
@@ -657,6 +731,8 @@
         if (idx !== -1) {
           f.attachments[idx].kind = sel.value;
           f.attachments[idx]._dirty = true;
+          const dirtyEl = appEl.querySelector(`[data-dirty-badge="${attId}"]`);
+          if (dirtyEl) dirtyEl.classList.remove('hidden');
         }
       });
     });
@@ -668,6 +744,8 @@
         if (idx !== -1) {
           f.attachments[idx].caption = inp.value;
           f.attachments[idx]._dirty = true;
+          const dirtyEl = appEl.querySelector(`[data-dirty-badge="${attId}"]`);
+          if (dirtyEl) dirtyEl.classList.remove('hidden');
         }
       });
       inp.addEventListener('keydown', (e) => {

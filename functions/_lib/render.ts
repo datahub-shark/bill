@@ -53,6 +53,7 @@ function renderAttachmentGrid(
   items: AttachmentMetaRow[],
   token: string,
   title: string,
+  sectionId?: string,
 ): string {
   if (items.length === 0) return '';
   const cards = items
@@ -70,7 +71,7 @@ function renderAttachmentGrid(
     .join('');
 
   return `
-    <section class="card section-card">
+    <section ${sectionId ? `id="${sectionId}"` : ''} class="card section-card">
       <h2 class="section-title">${escapeHtml(title)} (${items.length})</h2>
       <div class="photo-grid">${cards}</div>
     </section>`;
@@ -111,7 +112,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
 
       return `
         <tr>
-          <td class="col-num" data-label="#">${idx + 1}</td>
+          <td class="col-num" data-label="#"><span class="idx-pill">${idx + 1}</span></td>
           <td class="col-name" data-label="Sản phẩm">
             <div class="item-name">${escapeHtml(item.name)}</div>
             ${noteHtml}
@@ -206,7 +207,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
           </div>
           ${
             ship?.tracking_code
-              ? `<div class="summary-row"><span class="muted">Mã vận đơn</span><span>${escapeHtml(ship.tracking_code)}</span></div>`
+              ? `<div class="summary-row"><span class="muted">Mã vận đơn</span><span style="display:inline-flex;align-items:center;gap:6px;"><span>${escapeHtml(ship.tracking_code)}</span><button type="button" class="btn btn-sm no-print" onclick="navigator.clipboard?.writeText('${escapeHtml(ship.tracking_code)}').then(()=>this.textContent='✓ Đã copy')">Copy</button></span></div>`
               : ''
           }
           ${
@@ -264,12 +265,35 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
             : 'Tổng giá trị đơn hàng';
 
   const grandBannerHtml = `
-    <section class="card section-card grand-total-banner">
+    <section id="grand-total" class="card section-card grand-total-banner">
       <div>
         <div class="grand-total-label">TỔNG CỘNG TẤT CẢ</div>
         <div class="grand-total-sub">${escapeHtml(grandSub)}</div>
       </div>
       <div class="grand-total-amount num">${grandDisplay}</div>
+    </section>`;
+
+  const kpiStripHtml = `
+    <section class="kpi-strip no-print">
+      <div class="kpi-item">
+        <span class="kpi-label">Sản phẩm</span>
+        <span class="kpi-value">${invoice.items.length} món</span>
+      </div>
+      ${
+        invoice.attachments.length > 0
+          ? `<a href="#photos" class="kpi-item">
+              <span class="kpi-label">Ảnh đính kèm</span>
+              <span class="kpi-value">${invoice.attachments.length} ảnh ↗</span>
+            </a>`
+          : `<div class="kpi-item">
+              <span class="kpi-label">Ảnh đính kèm</span>
+              <span class="kpi-value">0 ảnh</span>
+            </div>`
+      }
+      <a href="#grand-total" class="kpi-item kpi-item-accent">
+        <span class="kpi-label">Tổng thanh toán</span>
+        <span class="kpi-value num" style="text-align:left;">${grandDisplay}</span>
+      </a>
     </section>`;
 
   return `<!doctype html>
@@ -300,6 +324,8 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         <button type="button" class="btn btn-secondary" onclick="window.print()">In / Lưu PDF</button>
       </div>
     </header>
+
+    ${kpiStripHtml}
 
     <section class="card section-card">
       <h2 class="section-title">Danh sách sản phẩm (${invoice.items.length})</h2>
@@ -341,14 +367,17 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
 
     ${intlShippingHtml}
     ${grandBannerHtml}
-    ${renderAttachmentGrid(billPhotos, invoice.token, 'Ảnh bill mua hàng (Lần 1)')}
-    ${renderAttachmentGrid(productPhotos, invoice.token, 'Ảnh hàng thực tế')}
+    ${renderAttachmentGrid(billPhotos, invoice.token, 'Ảnh bill mua hàng (Lần 1)', 'photos')}
+    ${renderAttachmentGrid(productPhotos, invoice.token, 'Ảnh hàng thực tế', billPhotos.length === 0 ? 'photos' : undefined)}
   </main>
 
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
     <button type="button" class="lightbox-close" aria-label="Đóng">✕</button>
+    <button type="button" id="lightbox-prev" class="lightbox-nav lightbox-prev" aria-label="Ảnh trước">‹</button>
     <img id="lightbox-img" src="" alt="" />
+    <button type="button" id="lightbox-next" class="lightbox-nav lightbox-next" aria-label="Ảnh sau">›</button>
     <p id="lightbox-caption" class="lightbox-caption"></p>
+    <div id="lightbox-counter" class="lightbox-counter"></div>
   </div>
 
   <script src="/assets/theme.js"></script>
@@ -357,22 +386,52 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
       const lb = document.getElementById('lightbox');
       const lbImg = document.getElementById('lightbox-img');
       const lbCap = document.getElementById('lightbox-caption');
+      const lbCnt = document.getElementById('lightbox-counter');
+      const prevBtn = document.getElementById('lightbox-prev');
+      const nextBtn = document.getElementById('lightbox-next');
+      const triggers = Array.from(document.querySelectorAll('.photo-trigger'));
+      let currentIdx = -1;
+
+      function showAt(idx) {
+        if (triggers.length === 0) return;
+        currentIdx = (idx + triggers.length) % triggers.length;
+        const btn = triggers[currentIdx];
+        lbImg.src = btn.getAttribute('data-lightbox-src') || '';
+        lbCap.textContent = btn.getAttribute('data-lightbox-caption') || '';
+        lbCnt.textContent = (currentIdx + 1) + ' / ' + triggers.length;
+        prevBtn.style.display = triggers.length > 1 ? 'flex' : 'none';
+        nextBtn.style.display = triggers.length > 1 ? 'flex' : 'none';
+        lb.classList.remove('hidden');
+      }
+
       function closeLb() {
         lb.classList.add('hidden');
         lbImg.src = '';
+        currentIdx = -1;
       }
-      document.querySelectorAll('.photo-trigger').forEach(function (btn) {
+
+      triggers.forEach(function (btn, idx) {
         btn.addEventListener('click', function () {
-          lbImg.src = btn.getAttribute('data-lightbox-src') || '';
-          lbCap.textContent = btn.getAttribute('data-lightbox-caption') || '';
-          lb.classList.remove('hidden');
+          showAt(idx);
         });
+      });
+
+      prevBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        showAt(currentIdx - 1);
+      });
+      nextBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        showAt(currentIdx + 1);
       });
       lb.addEventListener('click', function (e) {
         if (e.target === lb || e.target.classList.contains('lightbox-close')) closeLb();
       });
       document.addEventListener('keydown', function (e) {
+        if (lb.classList.contains('hidden')) return;
         if (e.key === 'Escape') closeLb();
+        if (e.key === 'ArrowLeft') showAt(currentIdx - 1);
+        if (e.key === 'ArrowRight') showAt(currentIdx + 1);
       });
     })();
   </script>

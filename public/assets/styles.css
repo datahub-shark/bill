@@ -798,3 +798,266 @@ body {
 [data-theme="dark"] .grand-total-amount {
   color: #f87171;
 }
+
+/* UX/UI Pro Enhancements */
+html {
+  scroll-behavior: smooth;
+}
+
+.kpi-strip,
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.admin-kpi-grid {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+
+.kpi-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  text-decoration: none;
+  color: var(--text);
+  transition: transform 0.15s, border-color 0.15s;
+}
+
+a.kpi-item:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+}
+
+.kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.kpi-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-item-accent {
+  background: linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%);
+  border-color: #fca5a5;
+}
+
+.kpi-item-accent .kpi-label {
+  color: #991b1b;
+}
+
+.kpi-item-accent .kpi-value {
+  color: #dc2626;
+}
+
+.idx-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.receipt-table tbody tr:hover {
+  background: rgba(37, 99, 235, 0.03);
+}
+
+.item-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--primary);
+  text-decoration: none;
+  transition: background 0.15s;
+}
+
+.item-link:hover {
+  background: #dbeafe;
+  text-decoration: none;
+}
+
+/* Lightbox Navigation */
+.lightbox-nav {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1002;
+}
+
+.lightbox-nav:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.lightbox-prev {
+  left: 16px;
+}
+
+.lightbox-next {
+  right: 16px;
+}
+
+.lightbox-counter {
+  color: #cbd5e1;
+  font-size: 0.82rem;
+  margin-top: 6px;
+}
+
+/* Admin 2-Row Item Cards & Sticky Save Bar */
+.item-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: #f8fafc;
+  margin-bottom: 10px;
+}
+
+.item-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.item-card-grid-top {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.item-card-grid-bot {
+  display: grid;
+  grid-template-columns: 80px 120px 100px 1fr;
+  gap: 8px;
+}
+
+.micro-label {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.sticky-save-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 50;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dirty-dot {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.input,
+.select,
+.btn {
+  min-height: 38px;
+}
+
+.btn-sm {
+  min-height: 30px;
+}
+
+/* Dark Mode Overrides for UX/UI Pro */
+[data-theme="dark"] .kpi-item-accent {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.42) 0%, rgba(153, 27, 27, 0.24) 100%);
+  border-color: #ef4444;
+}
+
+[data-theme="dark"] .kpi-item-accent .kpi-label {
+  color: #fecaca;
+}
+
+[data-theme="dark"] .kpi-item-accent .kpi-value {
+  color: #f87171;
+}
+
+[data-theme="dark"] .idx-pill {
+  background: #1e293b;
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .item-link {
+  background: rgba(59, 130, 246, 0.16);
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .item-link:hover {
+  background: rgba(59, 130, 246, 0.28);
+}
+
+[data-theme="dark"] .item-card {
+  background: #0f172a;
+}
+
+[data-theme="dark"] .sticky-save-bar {
+  background: rgba(17, 24, 39, 0.94);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+}
+
+@media (max-width: 720px) {
+  .kpi-strip,
+  .admin-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .item-card-grid-top,
+  .item-card-grid-bot {
+    grid-template-columns: 1fr 1fr;
+  }
+}
