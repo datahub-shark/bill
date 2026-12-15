@@ -68,6 +68,43 @@
     return data;
   }
 
+  function invoiceToForm(inv) {
+    const items = (inv.items || []).map((it) => ({
+      name: it.name,
+      product_url: it.product_url || '',
+      quantity: it.quantity,
+      unit_price_foreign: it.unit_price_foreign,
+      exchange_rate: it.exchange_rate ?? '',
+      note: it.note || '',
+    }));
+    if (items.length === 0) {
+      items.push({ name: '', product_url: '', quantity: 1, unit_price_foreign: 0, exchange_rate: '', note: '' });
+    }
+    return {
+      id: inv.id,
+      token: inv.token,
+      updated_at: inv.updated_at,
+      code: inv.code,
+      customer_label: inv.customer_label,
+      currency: inv.currency,
+      exchange_rate: inv.exchange_rate,
+      note: inv.note,
+      intl_shipping: inv.intl_shipping
+        ? {
+            status: inv.intl_shipping.status || 'pending',
+            amount: inv.intl_shipping.amount ?? '',
+            currency: inv.intl_shipping.currency || 'VND',
+            tracking_code: inv.intl_shipping.tracking_code || '',
+            weight: inv.intl_shipping.weight || '',
+            note: inv.intl_shipping.note || '',
+          }
+        : { status: 'none', amount: '', currency: 'VND', tracking_code: '', weight: '', note: '' },
+      is_active: Boolean(inv.is_active),
+      items,
+      attachments: (inv.attachments || []).map((a) => ({ ...a, _dirty: false })),
+    };
+  }
+
   function emptyForm() {
     const d = new Date();
     const ymd = `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
@@ -282,39 +319,7 @@
         const inv = data.invoice;
         state.editingId = inv.id;
         state.pendingFiles = [];
-        state.form = {
-          id: inv.id,
-          token: inv.token,
-          updated_at: inv.updated_at,
-          code: inv.code,
-          customer_label: inv.customer_label,
-          currency: inv.currency,
-          exchange_rate: inv.exchange_rate,
-          note: inv.note,
-          intl_shipping: inv.intl_shipping
-            ? {
-                status: inv.intl_shipping.status || 'pending',
-                amount: inv.intl_shipping.amount ?? '',
-                currency: inv.intl_shipping.currency || 'VND',
-                tracking_code: inv.intl_shipping.tracking_code || '',
-                weight: inv.intl_shipping.weight || '',
-                note: inv.intl_shipping.note || '',
-              }
-            : { status: 'none', amount: '', currency: 'VND', tracking_code: '', weight: '', note: '' },
-          is_active: Boolean(inv.is_active),
-          items: (inv.items || []).map((it) => ({
-            name: it.name,
-            product_url: it.product_url || '',
-            quantity: it.quantity,
-            unit_price_foreign: it.unit_price_foreign,
-            exchange_rate: it.exchange_rate ?? '',
-            note: it.note || '',
-          })),
-          attachments: inv.attachments || [],
-        };
-        if (state.form.items.length === 0) {
-          state.form.items.push({ name: '', product_url: '', quantity: 1, unit_price_foreign: 0, exchange_rate: '', note: '' });
-        }
+        state.form = invoiceToForm(inv);
         state.view = 'form';
         render();
       });
@@ -350,6 +355,9 @@
 
   function renderForm() {
     const f = state.form;
+    if (!f.intl_shipping) {
+      f.intl_shipping = { status: 'none', amount: '', currency: 'VND', tracking_code: '', weight: '', note: '' };
+    }
     const currencyOpts = CURRENCIES.map(
       (c) => `<option value="${c}" ${f.currency === c ? 'selected' : ''}>${c}</option>`,
     ).join('');
@@ -607,20 +615,46 @@
         const attId = btn.getAttribute('data-save-att');
         const kindEl = appEl.querySelector(`[data-att-kind="${attId}"]`);
         const capEl = appEl.querySelector(`[data-att-caption="${attId}"]`);
-        const res = await api(`/api/admin/attachments/${attId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            kind: kindEl ? kindEl.value : undefined,
-            caption: capEl ? capEl.value : '',
-          }),
-        });
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/admin/attachments/${attId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              kind: kindEl ? kindEl.value : undefined,
+              caption: capEl ? capEl.value : '',
+            }),
+          });
+          const idx = f.attachments.findIndex((a) => a.id === attId);
+          if (idx !== -1) f.attachments[idx] = { ...res.attachment, _dirty: false };
+          showToast('Đã lưu chú thích ảnh');
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    appEl.querySelectorAll('[data-att-kind]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const attId = sel.getAttribute('data-att-kind');
         const idx = f.attachments.findIndex((a) => a.id === attId);
-        if (idx !== -1) f.attachments[idx] = res.attachment;
-        showToast('Đã lưu chú thích ảnh');
+        if (idx !== -1) {
+          f.attachments[idx].kind = sel.value;
+          f.attachments[idx]._dirty = true;
+        }
       });
     });
 
     appEl.querySelectorAll('[data-att-caption]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const attId = inp.getAttribute('data-att-caption');
+        const idx = f.attachments.findIndex((a) => a.id === attId);
+        if (idx !== -1) {
+          f.attachments[idx].caption = inp.value;
+          f.attachments[idx]._dirty = true;
+        }
+      });
       inp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -742,6 +776,19 @@
           saved = res.invoice;
         }
 
+        if (f.id) {
+          for (const att of f.attachments || []) {
+            if (att._dirty) {
+              const attRes = await api(`/api/admin/attachments/${att.id}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ kind: att.kind, caption: att.caption || '' }),
+              });
+              const idx = saved.attachments.findIndex((a) => a.id === att.id);
+              if (idx !== -1) saved.attachments[idx] = attRes.attachment;
+            }
+          }
+        }
+
         if (state.pendingFiles.length > 0) {
           for (const p of state.pendingFiles) {
             const attRes = await uploadAttachment(saved.id, p.file, p.kind, p.caption);
@@ -751,62 +798,13 @@
         }
 
         state.editingId = saved.id;
-        state.form = {
-          id: saved.id,
-          token: saved.token,
-          updated_at: saved.updated_at,
-          code: saved.code,
-          customer_label: saved.customer_label,
-          currency: saved.currency,
-          exchange_rate: saved.exchange_rate,
-          note: saved.note,
-          is_active: Boolean(saved.is_active),
-          items: saved.items.map((it) => ({
-            name: it.name,
-            product_url: it.product_url || '',
-            quantity: it.quantity,
-            unit_price_foreign: it.unit_price_foreign,
-            exchange_rate: it.exchange_rate ?? '',
-            note: it.note || '',
-          })),
-          attachments: saved.attachments || [],
-        };
+        state.form = invoiceToForm(saved);
         showToast('Đã lưu hóa đơn!');
       } catch (err) {
         if (err.status === 409 && f.id) {
           try {
             const latest = await api(`/api/admin/invoices/${f.id}`);
-            const inv = latest.invoice;
-            state.form = {
-              id: inv.id,
-              token: inv.token,
-              updated_at: inv.updated_at,
-              code: inv.code,
-              customer_label: inv.customer_label,
-              currency: inv.currency,
-              exchange_rate: inv.exchange_rate,
-              note: inv.note,
-              intl_shipping: inv.intl_shipping
-                ? {
-                    status: inv.intl_shipping.status || 'pending',
-                    amount: inv.intl_shipping.amount ?? '',
-                    currency: inv.intl_shipping.currency || 'VND',
-                    tracking_code: inv.intl_shipping.tracking_code || '',
-                    weight: inv.intl_shipping.weight || '',
-                    note: inv.intl_shipping.note || '',
-                  }
-                : { status: 'none', amount: '', currency: 'VND', tracking_code: '', weight: '', note: '' },
-              is_active: Boolean(inv.is_active),
-              items: (inv.items || []).map((it) => ({
-                name: it.name,
-                product_url: it.product_url || '',
-                quantity: it.quantity,
-                unit_price_foreign: it.unit_price_foreign,
-                exchange_rate: it.exchange_rate ?? '',
-                note: it.note || '',
-              })),
-              attachments: inv.attachments || [],
-            };
+            state.form = invoiceToForm(latest.invoice);
             showToast('Hóa đơn đã có cập nhật mới — đã tự tải lại bản mới nhất (chưa ghi đè)!');
           } catch {
             showToast(err.message);
