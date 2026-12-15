@@ -1,0 +1,256 @@
+import { escapeHtml, sanitizeHttpUrl } from './security';
+import type { AttachmentMetaRow, InvoiceDetail } from './types';
+
+function formatNumber(n: number, maxDecimals = 2): string {
+  return new Intl.NumberFormat('vi-VN', {
+    maximumFractionDigits: maxDecimals,
+  }).format(n);
+}
+
+function formatVnd(n: number): string {
+  return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(Math.round(n))} ₫`;
+}
+
+function formatDateVi(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('vi-VN', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Asia/Ho_Chi_Minh',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+export function renderNotFoundPage(): string {
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Không tìm thấy trang</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body class="bg-slate">
+  <main class="center-box">
+    <div class="card empty-card">
+      <div class="empty-code">404</div>
+      <h1>Liên kết không tồn tại hoặc đã hết hiệu lực</h1>
+      <p class="muted">Vui lòng kiểm tra lại đường dẫn hoặc liên hệ người gửi hóa đơn.</p>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+function renderAttachmentGrid(
+  items: AttachmentMetaRow[],
+  token: string,
+  title: string,
+): string {
+  if (items.length === 0) return '';
+  const cards = items
+    .map((att) => {
+      const src = `/v/${encodeURIComponent(token)}/img/${encodeURIComponent(att.id)}`;
+      const caption = att.caption ? escapeHtml(att.caption) : '';
+      return `
+        <figure class="photo-card">
+          <button type="button" class="photo-trigger" data-lightbox-src="${src}" data-lightbox-caption="${caption}">
+            <img src="${src}" alt="${caption || title}" loading="lazy" />
+          </button>
+          ${caption ? `<figcaption>${caption}</figcaption>` : ''}
+        </figure>`;
+    })
+    .join('');
+
+  return `
+    <section class="card section-card">
+      <h2 class="section-title">${escapeHtml(title)} (${items.length})</h2>
+      <div class="photo-grid">${cards}</div>
+    </section>`;
+}
+
+export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
+  let totalVnd = 0;
+  let totalForeign = 0;
+  let singleCurrency = true;
+  const baseCurrency = invoice.currency;
+
+  const itemRowsHtml = invoice.items
+    .map((item, idx) => {
+      const itemCurrency = item.currency || invoice.currency;
+      const itemRate = item.exchange_rate || invoice.exchange_rate;
+      if (itemCurrency !== baseCurrency) singleCurrency = false;
+
+      const subtotalForeign = item.quantity * item.unit_price_foreign;
+      const subtotalVnd = subtotalForeign * itemRate;
+      totalVnd += subtotalVnd;
+      if (itemCurrency === baseCurrency) {
+        totalForeign += subtotalForeign;
+      }
+
+      const safeUrl = sanitizeHttpUrl(item.product_url);
+      const urlHtml = safeUrl
+        ? `<a class="item-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Xem sản phẩm ↗</a>`
+        : '';
+      const noteHtml = item.note ? `<div class="item-note">${escapeHtml(item.note)}</div>` : '';
+
+      return `
+        <tr>
+          <td class="col-num" data-label="#">${idx + 1}</td>
+          <td class="col-name" data-label="Sản phẩm">
+            <div class="item-name">${escapeHtml(item.name)}</div>
+            ${noteHtml}
+            ${urlHtml}
+          </td>
+          <td class="col-qty num" data-label="SL">${formatNumber(item.quantity, 2)}</td>
+          <td class="col-price num" data-label="Đơn giá">${formatNumber(item.unit_price_foreign, 2)} ${escapeHtml(itemCurrency)}</td>
+          <td class="col-rate num" data-label="Tỷ giá">${formatNumber(itemRate, 2)}</td>
+          <td class="col-total num" data-label="Thành tiền">
+            <div class="vnd-strong">${formatVnd(subtotalVnd)}</div>
+            <div class="foreign-sub">${formatNumber(subtotalForeign, 2)} ${escapeHtml(itemCurrency)}</div>
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  const billPhotos = invoice.attachments.filter((a) => a.kind === 'bill');
+  const productPhotos = invoice.attachments.filter((a) => a.kind === 'product');
+
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Hóa đơn mua hàng hộ</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body class="bg-slate">
+  <main class="container receipt-wrap">
+    <header class="card receipt-header">
+      <div>
+        <div class="badge-row">
+          <span class="badge badge-primary">${escapeHtml(invoice.code || 'HÓA ĐƠN')}</span>
+          <span class="badge">${escapeHtml(invoice.currency)} · Tỷ giá ${formatNumber(invoice.exchange_rate, 2)}</span>
+        </div>
+        <h1 class="receipt-title">Hóa đơn mua hàng hộ</h1>
+        <p class="muted">Khách hàng: <strong>${escapeHtml(invoice.customer_label)}</strong></p>
+        <p class="muted small">Cập nhật: ${escapeHtml(formatDateVi(invoice.updated_at))}</p>
+      </div>
+      <div class="no-print">
+        <button type="button" class="btn btn-secondary" onclick="window.print()">In / Lưu PDF</button>
+      </div>
+    </header>
+
+    <section class="card section-card">
+      <h2 class="section-title">Danh sách sản phẩm (${invoice.items.length})</h2>
+      <div class="table-wrap">
+        <table class="receipt-table">
+          <thead>
+            <tr>
+              <th class="col-num">#</th>
+              <th>Sản phẩm</th>
+              <th class="num">SL</th>
+              <th class="num">Đơn giá</th>
+              <th class="num">Tỷ giá</th>
+              <th class="num">Thành tiền</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${itemRowsHtml || '<tr><td colspan="6" class="muted center">Chưa có sản phẩm nào.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="summary-box">
+        <div class="summary-row">
+          <span class="muted">Số lượng mặt hàng</span>
+          <span>${invoice.items.length} món</span>
+        </div>
+        ${
+          singleCurrency
+            ? `<div class="summary-row">
+                <span class="muted">Tổng ngoại tệ (${escapeHtml(baseCurrency)})</span>
+                <span class="num">${formatNumber(totalForeign, 2)} ${escapeHtml(baseCurrency)}</span>
+              </div>`
+            : ''
+        }
+        <div class="summary-row summary-grand">
+          <span>Tổng cộng (VNĐ)</span>
+          <span class="num">${formatVnd(totalVnd)}</span>
+        </div>
+      </div>
+    </section>
+
+    ${
+      invoice.note
+        ? `<section class="card section-card">
+            <h2 class="section-title">Ghi chú</h2>
+            <p class="note-text">${escapeHtml(invoice.note)}</p>
+          </section>`
+        : ''
+    }
+
+    ${renderAttachmentGrid(billPhotos, invoice.token, 'Ảnh bill mua hàng')}
+    ${renderAttachmentGrid(productPhotos, invoice.token, 'Ảnh hàng thực tế')}
+  </main>
+
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button type="button" class="lightbox-close" aria-label="Đóng">✕</button>
+    <img id="lightbox-img" src="" alt="" />
+    <p id="lightbox-caption" class="lightbox-caption"></p>
+  </div>
+
+  <script>
+    (function () {
+      const lb = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lightbox-img');
+      const lbCap = document.getElementById('lightbox-caption');
+      function closeLb() {
+        lb.classList.add('hidden');
+        lbImg.src = '';
+      }
+      document.querySelectorAll('.photo-trigger').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          lbImg.src = btn.getAttribute('data-lightbox-src') || '';
+          lbCap.textContent = btn.getAttribute('data-lightbox-caption') || '';
+          lb.classList.remove('hidden');
+        });
+      });
+      lb.addEventListener('click', function (e) {
+        if (e.target === lb || e.target.classList.contains('lightbox-close')) closeLb();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeLb();
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export function renderAdminPage(): string {
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Quản lý hóa đơn</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body class="bg-slate">
+  <div id="app" class="container admin-wrap">
+    <div class="card center-loading">Đang tải...</div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/assets/admin.js"></script>
+</body>
+</html>`;
+}

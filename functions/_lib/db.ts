@@ -1,0 +1,320 @@
+import { generateToken, sanitizeHttpUrl } from './security';
+import type {
+  AttachmentFullRow,
+  AttachmentInput,
+  AttachmentMetaRow,
+  InvoiceDetail,
+  InvoiceInput,
+  InvoiceItemRow,
+  InvoiceRow,
+  InvoiceSummary,
+} from './types';
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export async function listInvoices(db: D1Database): Promise<InvoiceSummary[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT
+        i.*,
+        COALESCE((SELECT COUNT(*) FROM invoice_items it WHERE it.invoice_id = i.id), 0) AS item_count,
+        COALESCE((SELECT COUNT(*) FROM invoice_attachments ia WHERE ia.invoice_id = i.id), 0) AS attachment_count,
+        COALESCE((
+          SELECT SUM(it.quantity * it.unit_price_foreign * COALESCE(it.exchange_rate, i.exchange_rate))
+          FROM invoice_items it WHERE it.invoice_id = i.id
+        ), 0) AS total_vnd
+      FROM invoices i
+      ORDER BY i.updated_at DESC`,
+    )
+    .all<InvoiceSummary>();
+
+  return results ?? [];
+}
+
+async function loadInvoiceRelations(db: D1Database, invoice: InvoiceRow): Promise<InvoiceDetail> {
+  const [itemsRes, attRes] = await Promise.all([
+    db
+      .prepare('SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order ASC')
+      .bind(invoice.id)
+      .all<InvoiceItemRow>(),
+    db
+      .prepare(
+        'SELECT id, invoice_id, kind, caption, mime_type, size_bytes, sort_order, created_at FROM invoice_attachments WHERE invoice_id = ? ORDER BY sort_order ASC, created_at ASC',
+      )
+      .bind(invoice.id)
+      .all<AttachmentMetaRow>(),
+  ]);
+
+  return {
+    ...invoice,
+    items: itemsRes.results ?? [],
+    attachments: attRes.results ?? [],
+  };
+}
+
+export async function getInvoiceById(db: D1Database, id: string): Promise<InvoiceDetail | null> {
+  const row = await db.prepare('SELECT * FROM invoices WHERE id = ?').bind(id).first<InvoiceRow>();
+  if (!row) return null;
+  return loadInvoiceRelations(db, row);
+}
+
+export async function getActiveInvoiceByToken(
+  db: D1Database,
+  token: string,
+): Promise<InvoiceDetail | null> {
+  const row = await db
+    .prepare('SELECT * FROM invoices WHERE token = ? AND is_active = 1')
+    .bind(token)
+    .first<InvoiceRow>();
+  if (!row) return null;
+  return loadInvoiceRelations(db, row);
+}
+
+function normalizeItems(invoiceId: string, items: InvoiceInput['items']) {
+  return items.map((item, idx) => ({
+    id: crypto.randomUUID(),
+    invoice_id: invoiceId,
+    sort_order: idx,
+    name: String(item.name || '').trim(),
+    product_url: sanitizeHttpUrl(String(item.product_url || '')),
+    quantity: Number.isFinite(Number(item.quantity)) && Number(item.quantity) >= 0 ? Number(item.quantity) : 1,
+    unit_price_foreign:
+      Number.isFinite(Number(item.unit_price_foreign)) && Number(item.unit_price_foreign) >= 0
+        ? Number(item.unit_price_foreign)
+        : 0,
+    currency: item.currency ? String(item.currency).trim().toUpperCase() : null,
+    exchange_rate:
+      item.exchange_rate !== null &&
+      item.exchange_rate !== undefined &&
+      Number.isFinite(Number(item.exchange_rate)) &&
+      Number(item.exchange_rate) > 0
+        ? Number(item.exchange_rate)
+        : null,
+    note: String(item.note || '').trim(),
+  }));
+}
+
+export async function createInvoice(db: D1Database, input: InvoiceInput): Promise<InvoiceDetail> {
+  const id = crypto.randomUUID();
+  const token = generateToken(24);
+  const ts = nowIso();
+  const code = (input.code || '').trim() || `MH-${ts.slice(2, 10).replace(/-/g, '')}-${token.slice(0, 4).toUpperCase()}`;
+  const currency = (input.currency || 'JPY').trim().toUpperCase();
+  const exchangeRate = Number(input.exchange_rate) > 0 ? Number(input.exchange_rate) : 1;
+  const isActive = input.is_active === false ? 0 : 1;
+
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `INSERT INTO invoices (id, token, code, customer_label, currency, exchange_rate, note, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        token,
+        code,
+        input.customer_label.trim(),
+        currency,
+        exchangeRate,
+        (input.note || '').trim(),
+        isActive,
+        ts,
+        ts,
+      ),
+  ];
+
+  const items = normalizeItems(id, input.items || []);
+  for (const item of items) {
+    if (!item.name) continue;
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO invoice_items (id, invoice_id, sort_order, name, product_url, quantity, unit_price_foreign, currency, exchange_rate, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          item.id,
+          item.invoice_id,
+          item.sort_order,
+          item.name,
+          item.product_url,
+          item.quantity,
+          item.unit_price_foreign,
+          item.currency,
+          item.exchange_rate,
+          item.note,
+        ),
+    );
+  }
+
+  await db.batch(statements);
+  const created = await getInvoiceById(db, id);
+  if (!created) throw new Error('Failed to load created invoice');
+  return created;
+}
+
+export async function updateInvoice(
+  db: D1Database,
+  id: string,
+  input: InvoiceInput,
+): Promise<InvoiceDetail | null> {
+  const existing = await db.prepare('SELECT id FROM invoices WHERE id = ?').bind(id).first<{ id: string }>();
+  if (!existing) return null;
+
+  const ts = nowIso();
+  const currency = (input.currency || 'JPY').trim().toUpperCase();
+  const exchangeRate = Number(input.exchange_rate) > 0 ? Number(input.exchange_rate) : 1;
+  const isActive = input.is_active === false ? 0 : 1;
+
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `UPDATE invoices
+         SET code = ?, customer_label = ?, currency = ?, exchange_rate = ?, note = ?, is_active = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .bind(
+        (input.code || '').trim(),
+        input.customer_label.trim(),
+        currency,
+        exchangeRate,
+        (input.note || '').trim(),
+        isActive,
+        ts,
+        id,
+      ),
+    db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').bind(id),
+  ];
+
+  const items = normalizeItems(id, input.items || []);
+  for (const item of items) {
+    if (!item.name) continue;
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO invoice_items (id, invoice_id, sort_order, name, product_url, quantity, unit_price_foreign, currency, exchange_rate, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          item.id,
+          item.invoice_id,
+          item.sort_order,
+          item.name,
+          item.product_url,
+          item.quantity,
+          item.unit_price_foreign,
+          item.currency,
+          item.exchange_rate,
+          item.note,
+        ),
+    );
+  }
+
+  await db.batch(statements);
+  return getInvoiceById(db, id);
+}
+
+export async function deleteInvoice(db: D1Database, id: string): Promise<boolean> {
+  const existing = await db.prepare('SELECT id FROM invoices WHERE id = ?').bind(id).first<{ id: string }>();
+  if (!existing) return false;
+
+  await db.batch([
+    db.prepare('DELETE FROM invoice_attachments WHERE invoice_id = ?').bind(id),
+    db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').bind(id),
+    db.prepare('DELETE FROM invoices WHERE id = ?').bind(id),
+  ]);
+  return true;
+}
+
+export async function rotateInvoiceToken(db: D1Database, id: string): Promise<string | null> {
+  const newToken = generateToken(24);
+  const res = await db
+    .prepare('UPDATE invoices SET token = ?, updated_at = ? WHERE id = ?')
+    .bind(newToken, nowIso(), id)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return null;
+  return newToken;
+}
+
+export async function toggleInvoiceActive(
+  db: D1Database,
+  id: string,
+  isActive: boolean,
+): Promise<boolean> {
+  const res = await db
+    .prepare('UPDATE invoices SET is_active = ?, updated_at = ? WHERE id = ?')
+    .bind(isActive ? 1 : 0, nowIso(), id)
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+
+export async function addAttachment(
+  db: D1Database,
+  invoiceId: string,
+  input: AttachmentInput,
+  sizeBytes: number,
+): Promise<AttachmentMetaRow | null> {
+  const existing = await db.prepare('SELECT id FROM invoices WHERE id = ?').bind(invoiceId).first<{ id: string }>();
+  if (!existing) return null;
+
+  const id = crypto.randomUUID();
+  const ts = nowIso();
+  const kind = input.kind === 'product' ? 'product' : 'bill';
+  const caption = (input.caption || '').trim();
+
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO invoice_attachments (id, invoice_id, kind, caption, mime_type, size_bytes, data_base64, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+      )
+      .bind(id, invoiceId, kind, caption, input.mime_type, sizeBytes, input.data_base64, ts),
+    db.prepare('UPDATE invoices SET updated_at = ? WHERE id = ?').bind(ts, invoiceId),
+  ]);
+
+  return {
+    id,
+    invoice_id: invoiceId,
+    kind,
+    caption,
+    mime_type: input.mime_type,
+    size_bytes: sizeBytes,
+    sort_order: 0,
+    created_at: ts,
+  };
+}
+
+export async function deleteAttachment(db: D1Database, attachmentId: string): Promise<boolean> {
+  const res = await db.prepare('DELETE FROM invoice_attachments WHERE id = ?').bind(attachmentId).run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+
+export async function getAttachmentById(
+  db: D1Database,
+  attachmentId: string,
+): Promise<AttachmentFullRow | null> {
+  const row = await db
+    .prepare('SELECT * FROM invoice_attachments WHERE id = ?')
+    .bind(attachmentId)
+    .first<AttachmentFullRow>();
+  return row ?? null;
+}
+
+export async function getAttachmentForActiveToken(
+  db: D1Database,
+  token: string,
+  attachmentId: string,
+): Promise<AttachmentFullRow | null> {
+  const row = await db
+    .prepare(
+      `SELECT ia.*
+       FROM invoice_attachments ia
+       INNER JOIN invoices i ON i.id = ia.invoice_id
+       WHERE ia.id = ? AND i.token = ? AND i.is_active = 1`,
+    )
+    .bind(attachmentId, token)
+    .first<AttachmentFullRow>();
+  return row ?? null;
+}
