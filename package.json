@@ -10,9 +10,6 @@
     "db:migrate:remote": "wrangler d1 migrations apply muaho-invoices-db --remote",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "hono": "^4.12.14"
-  },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260401.0",
     "typescript": "^5.8.2",

@@ -1,5 +1,3 @@
-import { Hono } from 'hono';
-import { handle } from 'hono/cloudflare-pages';
 import {
   addAttachment,
   createInvoice,
@@ -34,16 +32,38 @@ const SESSION_COOKIE = 'muaho_session';
 const MAX_IMAGE_BYTES = 700 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-const app = new Hono<{ Bindings: Env }>();
+function withSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers);
+  headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
+  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
 
-// Global security & privacy headers
-app.use('*', async (c, next) => {
-  await next();
-  c.header('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
-  c.header('Referrer-Policy', 'no-referrer');
-  c.header('X-Content-Type-Options', 'nosniff');
-  c.header('X-Frame-Options', 'DENY');
-});
+function htmlResponse(html: string, status = 200, extraHeaders?: Record<string, string>): Response {
+  return withSecurityHeaders(
+    new Response(html, {
+      status,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        ...extraHeaders,
+      },
+    }),
+  );
+}
+
+function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return withSecurityHeaders(
+    new Response(JSON.stringify(data), {
+      status,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        ...extraHeaders,
+      },
+    }),
+  );
+}
 
 function buildCookieHeader(value: string, maxAge: number, isHttps: boolean): string {
   const parts = [
@@ -57,248 +77,240 @@ function buildCookieHeader(value: string, maxAge: number, isHttps: boolean): str
   return parts.join('; ');
 }
 
-async function isAuthenticated(c: { req: { header: (name: string) => string | undefined }; env: Env }): Promise<boolean> {
-  if (!c.env.ADMIN_PASSWORD) return false;
-  const token = parseCookie(c.req.header('cookie'), SESSION_COOKIE);
+async function isAuthenticated(request: Request, env: Env): Promise<boolean> {
+  if (!env.ADMIN_PASSWORD) return false;
+  const token = parseCookie(request.headers.get('cookie') ?? undefined, SESSION_COOKIE);
   if (!token) return false;
-  return verifySessionToken(token, getSessionSecret(c.env));
+  return verifySessionToken(token, getSessionSecret(env));
 }
 
-// Public routes
-app.get('/', (c) => {
-  return c.html(renderNotFoundPage(), 404);
-});
-
-app.get('/v/:token', async (c) => {
-  const token = c.req.param('token');
-  if (!isValidTokenFormat(token)) {
-    return c.html(renderNotFoundPage(), 404);
+async function readJson<T>(request: Request): Promise<T | null> {
+  try {
+    return (await request.json()) as T;
+  } catch {
+    return null;
   }
-  const invoice = await getActiveInvoiceByToken(c.env.DB, token);
-  if (!invoice) {
-    return c.html(renderNotFoundPage(), 404);
+}
+
+export const onRequest: PagesFunction<Env> = async ({ request, env }) => {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+
+  // GET /
+  if (method === 'GET' && path === '/') {
+    return htmlResponse(renderNotFoundPage(), 404);
   }
-  c.header('Cache-Control', 'private, no-store');
-  return c.html(renderCustomerInvoicePage(invoice), 200);
-});
 
-app.get('/v/:token/img/:attId', async (c) => {
-  const token = c.req.param('token');
-  const attId = c.req.param('attId');
-  if (!isValidTokenFormat(token) || !attId) {
-    return c.text('Not found', 404);
-  }
-  const att = await getAttachmentForActiveToken(c.env.DB, token, attId);
-  if (!att) {
-    return c.text('Not found', 404);
-  }
-  const bytes = base64ToBytes(att.data_base64);
-  return new Response(bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': att.mime_type,
-      'Cache-Control': 'private, max-age=300',
-      'Content-Disposition': 'inline',
-      'X-Robots-Tag': 'noindex, nofollow, noarchive, nosnippet',
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-});
-
-// Admin UI
-app.get('/admin', (c) => {
-  c.header('Cache-Control', 'no-store');
-  return c.html(renderAdminPage(), 200);
-});
-
-// Admin Auth API
-app.get('/api/admin/me', async (c) => {
-  const authed = await isAuthenticated(c);
-  return c.json({ authenticated: authed });
-});
-
-app.post('/api/admin/login', async (c) => {
-  if (!c.env.ADMIN_PASSWORD || c.env.ADMIN_PASSWORD.trim().length === 0) {
-    return c.json(
-      { error: 'Chưa cấu hình ADMIN_PASSWORD trong biến môi trường (.dev.vars hoặc Cloudflare Pages).' },
-      500,
+  // GET /v/:token/img/:attId
+  const imgMatch = path.match(/^\/v\/([^/]+)\/img\/([^/]+)$/);
+  if (method === 'GET' && imgMatch) {
+    const token = decodeURIComponent(imgMatch[1]);
+    const attId = decodeURIComponent(imgMatch[2]);
+    if (!isValidTokenFormat(token) || !attId) {
+      return withSecurityHeaders(new Response('Not found', { status: 404 }));
+    }
+    const att = await getAttachmentForActiveToken(env.DB, token, attId);
+    if (!att) {
+      return withSecurityHeaders(new Response('Not found', { status: 404 }));
+    }
+    const bytes = base64ToBytes(att.data_base64);
+    return withSecurityHeaders(
+      new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': att.mime_type,
+          'Cache-Control': 'private, max-age=300',
+          'Content-Disposition': 'inline',
+        },
+      }),
     );
   }
 
-  let body: { password?: string } = {};
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'Dữ liệu không hợp lệ.' }, 400);
+  // GET /v/:token
+  const viewMatch = path.match(/^\/v\/([^/]+)$/);
+  if (method === 'GET' && viewMatch) {
+    const token = decodeURIComponent(viewMatch[1]);
+    if (!isValidTokenFormat(token)) {
+      return htmlResponse(renderNotFoundPage(), 404);
+    }
+    const invoice = await getActiveInvoiceByToken(env.DB, token);
+    if (!invoice) {
+      return htmlResponse(renderNotFoundPage(), 404);
+    }
+    return htmlResponse(renderCustomerInvoicePage(invoice), 200, {
+      'Cache-Control': 'private, no-store',
+    });
   }
 
-  const password = String(body.password || '');
-  const ok = await timingSafeStringEqual(password, c.env.ADMIN_PASSWORD);
-  if (!ok) {
-    return c.json({ error: 'Mật khẩu không đúng.' }, 401);
+  // GET /admin
+  if (method === 'GET' && (path === '/admin' || path === '/admin/')) {
+    return htmlResponse(renderAdminPage(), 200, { 'Cache-Control': 'no-store' });
   }
 
-  const sessionToken = await createSessionToken(getSessionSecret(c.env));
-  const isHttps = new URL(c.req.url).protocol === 'https:';
-  c.header('Set-Cookie', buildCookieHeader(sessionToken, 604800, isHttps));
-  return c.json({ ok: true });
-});
-
-app.post('/api/admin/logout', (c) => {
-  const isHttps = new URL(c.req.url).protocol === 'https:';
-  c.header('Set-Cookie', buildCookieHeader('', 0, isHttps));
-  return c.json({ ok: true });
-});
-
-// Auth middleware for protected Admin APIs
-app.use('/api/admin/invoices/*', async (c, next) => {
-  if (!(await isAuthenticated(c))) {
-    return c.json({ error: 'Chưa đăng nhập.' }, 401);
-  }
-  await next();
-});
-app.use('/api/admin/invoices', async (c, next) => {
-  if (!(await isAuthenticated(c))) {
-    return c.json({ error: 'Chưa đăng nhập.' }, 401);
-  }
-  await next();
-});
-app.use('/api/admin/attachments/*', async (c, next) => {
-  if (!(await isAuthenticated(c))) {
-    return c.json({ error: 'Chưa đăng nhập.' }, 401);
-  }
-  await next();
-});
-
-// Admin Invoices CRUD
-app.get('/api/admin/invoices', async (c) => {
-  const invoices = await listInvoices(c.env.DB);
-  return c.json({ invoices });
-});
-
-app.get('/api/admin/invoices/:id', async (c) => {
-  const invoice = await getInvoiceById(c.env.DB, c.req.param('id'));
-  if (!invoice) return c.json({ error: 'Không tìm thấy hóa đơn.' }, 404);
-  return c.json({ invoice });
-});
-
-app.post('/api/admin/invoices', async (c) => {
-  let body: InvoiceInput;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'JSON không hợp lệ.' }, 400);
+  // Admin Auth API
+  if (method === 'GET' && path === '/api/admin/me') {
+    const authed = await isAuthenticated(request, env);
+    return jsonResponse({ authenticated: authed });
   }
 
-  if (!body.customer_label || !String(body.customer_label).trim()) {
-    return c.json({ error: 'Vui lòng nhập tên hoặc mã khách hàng.' }, 400);
-  }
-  if (!Array.isArray(body.items) || body.items.length === 0) {
-    return c.json({ error: 'Hóa đơn cần ít nhất 1 sản phẩm.' }, 400);
-  }
+  if (method === 'POST' && path === '/api/admin/login') {
+    if (!env.ADMIN_PASSWORD || env.ADMIN_PASSWORD.trim().length === 0) {
+      return jsonResponse(
+        { error: 'Chưa cấu hình ADMIN_PASSWORD trong biến môi trường (.dev.vars hoặc Cloudflare Pages).' },
+        500,
+      );
+    }
+    const body = await readJson<{ password?: string }>(request);
+    if (!body) return jsonResponse({ error: 'Dữ liệu không hợp lệ.' }, 400);
 
-  const invoice = await createInvoice(c.env.DB, body);
-  return c.json({ invoice }, 201);
-});
+    const ok = await timingSafeStringEqual(String(body.password || ''), env.ADMIN_PASSWORD);
+    if (!ok) return jsonResponse({ error: 'Mật khẩu không đúng.' }, 401);
 
-app.put('/api/admin/invoices/:id', async (c) => {
-  let body: InvoiceInput;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'JSON không hợp lệ.' }, 400);
-  }
-
-  if (!body.customer_label || !String(body.customer_label).trim()) {
-    return c.json({ error: 'Vui lòng nhập tên hoặc mã khách hàng.' }, 400);
+    const sessionToken = await createSessionToken(getSessionSecret(env));
+    const isHttps = url.protocol === 'https:';
+    return jsonResponse({ ok: true }, 200, {
+      'Set-Cookie': buildCookieHeader(sessionToken, 604800, isHttps),
+    });
   }
 
-  const invoice = await updateInvoice(c.env.DB, c.req.param('id'), body);
-  if (!invoice) return c.json({ error: 'Không tìm thấy hóa đơn.' }, 404);
-  return c.json({ invoice });
-});
-
-app.delete('/api/admin/invoices/:id', async (c) => {
-  const ok = await deleteInvoice(c.env.DB, c.req.param('id'));
-  if (!ok) return c.json({ error: 'Không tìm thấy hóa đơn.' }, 404);
-  return c.json({ ok: true });
-});
-
-app.post('/api/admin/invoices/:id/rotate-token', async (c) => {
-  const token = await rotateInvoiceToken(c.env.DB, c.req.param('id'));
-  if (!token) return c.json({ error: 'Không tìm thấy hóa đơn.' }, 404);
-  return c.json({ token });
-});
-
-app.post('/api/admin/invoices/:id/toggle-active', async (c) => {
-  let body: { is_active?: boolean } = {};
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'JSON không hợp lệ.' }, 400);
-  }
-  const isActive = Boolean(body.is_active);
-  const ok = await toggleInvoiceActive(c.env.DB, c.req.param('id'), isActive);
-  if (!ok) return c.json({ error: 'Không tìm thấy hóa đơn.' }, 404);
-  return c.json({ ok: true, is_active: isActive ? 1 : 0 });
-});
-
-// Admin Attachments
-app.post('/api/admin/invoices/:id/attachments', async (c) => {
-  let body: AttachmentInput;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: 'JSON không hợp lệ.' }, 400);
+  if (method === 'POST' && path === '/api/admin/logout') {
+    const isHttps = url.protocol === 'https:';
+    return jsonResponse({ ok: true }, 200, {
+      'Set-Cookie': buildCookieHeader('', 0, isHttps),
+    });
   }
 
-  if (!ALLOWED_IMAGE_TYPES.has(body.mime_type)) {
-    return c.json({ error: 'Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.' }, 400);
+  // Protected Admin APIs
+  if (path.startsWith('/api/admin/')) {
+    if (!(await isAuthenticated(request, env))) {
+      return jsonResponse({ error: 'Chưa đăng nhập.' }, 401);
+    }
+
+    // /api/admin/invoices
+    if (path === '/api/admin/invoices') {
+      if (method === 'GET') {
+        const invoices = await listInvoices(env.DB);
+        return jsonResponse({ invoices });
+      }
+      if (method === 'POST') {
+        const body = await readJson<InvoiceInput>(request);
+        if (!body) return jsonResponse({ error: 'JSON không hợp lệ.' }, 400);
+        if (!body.customer_label || !String(body.customer_label).trim()) {
+          return jsonResponse({ error: 'Vui lòng nhập tên hoặc mã khách hàng.' }, 400);
+        }
+        if (!Array.isArray(body.items) || body.items.length === 0) {
+          return jsonResponse({ error: 'Hóa đơn cần ít nhất 1 sản phẩm.' }, 400);
+        }
+        const invoice = await createInvoice(env.DB, body);
+        return jsonResponse({ invoice }, 201);
+      }
+    }
+
+    // /api/admin/invoices/:id/rotate-token
+    const rotateMatch = path.match(/^\/api\/admin\/invoices\/([^/]+)\/rotate-token$/);
+    if (method === 'POST' && rotateMatch) {
+      const token = await rotateInvoiceToken(env.DB, decodeURIComponent(rotateMatch[1]));
+      if (!token) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+      return jsonResponse({ token });
+    }
+
+    // /api/admin/invoices/:id/toggle-active
+    const toggleMatch = path.match(/^\/api\/admin\/invoices\/([^/]+)\/toggle-active$/);
+    if (method === 'POST' && toggleMatch) {
+      const body = await readJson<{ is_active?: boolean }>(request);
+      if (!body) return jsonResponse({ error: 'JSON không hợp lệ.' }, 400);
+      const isActive = Boolean(body.is_active);
+      const ok = await toggleInvoiceActive(env.DB, decodeURIComponent(toggleMatch[1]), isActive);
+      if (!ok) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+      return jsonResponse({ ok: true, is_active: isActive ? 1 : 0 });
+    }
+
+    // /api/admin/invoices/:id/attachments
+    const addAttMatch = path.match(/^\/api\/admin\/invoices\/([^/]+)\/attachments$/);
+    if (method === 'POST' && addAttMatch) {
+      const body = await readJson<AttachmentInput>(request);
+      if (!body) return jsonResponse({ error: 'JSON không hợp lệ.' }, 400);
+      if (!ALLOWED_IMAGE_TYPES.has(body.mime_type)) {
+        return jsonResponse({ error: 'Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP.' }, 400);
+      }
+      const b64 = String(body.data_base64 || '').trim();
+      if (!b64 || b64.length > 960_000) {
+        return jsonResponse({ error: 'Ảnh quá lớn (tối đa 700 KB sau khi nén).' }, 400);
+      }
+      let bytes: Uint8Array;
+      try {
+        bytes = base64ToBytes(b64);
+      } catch {
+        return jsonResponse({ error: 'Dữ liệu ảnh base64 không hợp lệ.' }, 400);
+      }
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
+        return jsonResponse({ error: 'Ảnh quá lớn (tối đa 700 KB).' }, 400);
+      }
+      const att = await addAttachment(
+        env.DB,
+        decodeURIComponent(addAttMatch[1]),
+        body,
+        bytes.byteLength,
+      );
+      if (!att) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+      return jsonResponse({ attachment: att }, 201);
+    }
+
+    // /api/admin/invoices/:id
+    const invMatch = path.match(/^\/api\/admin\/invoices\/([^/]+)$/);
+    if (invMatch) {
+      const id = decodeURIComponent(invMatch[1]);
+      if (method === 'GET') {
+        const invoice = await getInvoiceById(env.DB, id);
+        if (!invoice) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+        return jsonResponse({ invoice });
+      }
+      if (method === 'PUT') {
+        const body = await readJson<InvoiceInput>(request);
+        if (!body) return jsonResponse({ error: 'JSON không hợp lệ.' }, 400);
+        if (!body.customer_label || !String(body.customer_label).trim()) {
+          return jsonResponse({ error: 'Vui lòng nhập tên hoặc mã khách hàng.' }, 400);
+        }
+        const invoice = await updateInvoice(env.DB, id, body);
+        if (!invoice) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+        return jsonResponse({ invoice });
+      }
+      if (method === 'DELETE') {
+        const ok = await deleteInvoice(env.DB, id);
+        if (!ok) return jsonResponse({ error: 'Không tìm thấy hóa đơn.' }, 404);
+        return jsonResponse({ ok: true });
+      }
+    }
+
+    // /api/admin/attachments/:attId
+    const attMatch = path.match(/^\/api\/admin\/attachments\/([^/]+)$/);
+    if (attMatch) {
+      const attId = decodeURIComponent(attMatch[1]);
+      if (method === 'GET') {
+        const att = await getAttachmentById(env.DB, attId);
+        if (!att) return withSecurityHeaders(new Response('Not found', { status: 404 }));
+        const bytes = base64ToBytes(att.data_base64);
+        return withSecurityHeaders(
+          new Response(bytes, {
+            status: 200,
+            headers: {
+              'Content-Type': att.mime_type,
+              'Cache-Control': 'private, max-age=300',
+              'Content-Disposition': 'inline',
+            },
+          }),
+        );
+      }
+      if (method === 'DELETE') {
+        const ok = await deleteAttachment(env.DB, attId);
+        if (!ok) return jsonResponse({ error: 'Không tìm thấy ảnh.' }, 404);
+        return jsonResponse({ ok: true });
+      }
+    }
+
+    return jsonResponse({ error: 'Not found' }, 404);
   }
-  const b64 = String(body.data_base64 || '').trim();
-  if (!b64 || b64.length > 960_000) {
-    return c.json({ error: 'Ảnh quá lớn (tối đa 700 KB sau khi nén).' }, 400);
-  }
 
-  let bytes: Uint8Array;
-  try {
-    bytes = base64ToBytes(b64);
-  } catch {
-    return c.json({ error: 'Dữ liệu ảnh base64 không hợp lệ.' }, 400);
-  }
-
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_IMAGE_BYTES) {
-    return c.json({ error: 'Ảnh quá lớn (tối đa 700 KB).' }, 400);
-  }
-
-  const att = await addAttachment(c.env.DB, c.req.param('id'), body, bytes.byteLength);
-  if (!att) return c.json({ error: 'Không tìm thấy hóa đơn.' }, 404);
-  return c.json({ attachment: att }, 201);
-});
-
-app.get('/api/admin/attachments/:attId', async (c) => {
-  const att = await getAttachmentById(c.env.DB, c.req.param('attId'));
-  if (!att) return c.text('Not found', 404);
-  const bytes = base64ToBytes(att.data_base64);
-  return new Response(bytes, {
-    status: 200,
-    headers: {
-      'Content-Type': att.mime_type,
-      'Cache-Control': 'private, max-age=300',
-      'Content-Disposition': 'inline',
-    },
-  });
-});
-
-app.delete('/api/admin/attachments/:attId', async (c) => {
-  const ok = await deleteAttachment(c.env.DB, c.req.param('attId'));
-  if (!ok) return c.json({ error: 'Không tìm thấy ảnh.' }, 404);
-  return c.json({ ok: true });
-});
-
-app.notFound((c) => {
-  return c.html(renderNotFoundPage(), 404);
-});
-
-export const onRequest = handle(app);
+  return htmlResponse(renderNotFoundPage(), 404);
+};
