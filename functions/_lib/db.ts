@@ -17,20 +17,27 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-let hasIntlShippingCol = false;
+let hasExtraCols = false;
 
-async function ensureIntlShippingColumn(db: D1Database): Promise<void> {
-  if (hasIntlShippingCol) return;
+async function ensureExtraColumns(db: D1Database): Promise<void> {
+  if (hasExtraCols) return;
   const info = await db.prepare('PRAGMA table_info(invoices)').all<{ name: string }>();
-  const exists = (info.results ?? []).some((col) => col.name === 'intl_shipping_json');
-  if (!exists) {
+  const names = new Set((info.results ?? []).map((col) => col.name));
+  if (!names.has('intl_shipping_json')) {
     try {
       await db.prepare("ALTER TABLE invoices ADD COLUMN intl_shipping_json TEXT NOT NULL DEFAULT ''").run();
     } catch {
       // Ignore if another concurrent isolate already added it
     }
   }
-  hasIntlShippingCol = true;
+  if (!names.has('grand_total_vnd')) {
+    try {
+      await db.prepare('ALTER TABLE invoices ADD COLUMN grand_total_vnd REAL').run();
+    } catch {
+      // Ignore if another concurrent isolate already added it
+    }
+  }
+  hasExtraCols = true;
 }
 
 function parseIntlShipping(raw?: string): IntlShipping | null {
@@ -77,7 +84,7 @@ function serializeIntlShipping(input?: Partial<IntlShipping> | null): string {
 }
 
 export async function listInvoices(db: D1Database): Promise<InvoiceSummary[]> {
-  await ensureIntlShippingColumn(db);
+  await ensureExtraColumns(db);
   const { results } = await db
     .prepare(
       `SELECT
@@ -126,7 +133,7 @@ async function loadInvoiceRelations(db: D1Database, invoice: InvoiceRow): Promis
 }
 
 export async function getInvoiceById(db: D1Database, id: string): Promise<InvoiceDetail | null> {
-  await ensureIntlShippingColumn(db);
+  await ensureExtraColumns(db);
   const row = await db.prepare('SELECT * FROM invoices WHERE id = ?').bind(id).first<InvoiceRow>();
   if (!row) return null;
   return loadInvoiceRelations(db, row);
@@ -136,7 +143,7 @@ export async function getActiveInvoiceByToken(
   db: D1Database,
   token: string,
 ): Promise<InvoiceDetail | null> {
-  await ensureIntlShippingColumn(db);
+  await ensureExtraColumns(db);
   const row = await db
     .prepare('SELECT * FROM invoices WHERE token = ? AND is_active = 1')
     .bind(token)
@@ -170,7 +177,7 @@ function normalizeItems(invoiceId: string, items: InvoiceInput['items']) {
 }
 
 export async function createInvoice(db: D1Database, input: InvoiceInput): Promise<InvoiceDetail> {
-  await ensureIntlShippingColumn(db);
+  await ensureExtraColumns(db);
   const id = crypto.randomUUID();
   const token = generateToken(24);
   const ts = nowIso();
@@ -179,13 +186,18 @@ export async function createInvoice(db: D1Database, input: InvoiceInput): Promis
   const rawRate = Number(input.exchange_rate);
   const exchangeRate = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 0;
   const intlShippingJson = serializeIntlShipping(input.intl_shipping);
+  const rawGrand = input.grand_total_vnd;
+  const grandTotalVnd =
+    rawGrand !== null && rawGrand !== undefined && Number.isFinite(Number(rawGrand)) && Number(rawGrand) >= 0
+      ? Number(rawGrand)
+      : null;
   const isActive = input.is_active === false ? 0 : 1;
 
   const statements: D1PreparedStatement[] = [
     db
       .prepare(
-        `INSERT INTO invoices (id, token, code, customer_label, currency, exchange_rate, note, intl_shipping_json, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO invoices (id, token, code, customer_label, currency, exchange_rate, note, intl_shipping_json, grand_total_vnd, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         id,
@@ -196,6 +208,7 @@ export async function createInvoice(db: D1Database, input: InvoiceInput): Promis
         exchangeRate,
         (input.note || '').trim(),
         intlShippingJson,
+        grandTotalVnd,
         isActive,
         ts,
         ts,
@@ -237,7 +250,7 @@ export async function updateInvoice(
   id: string,
   input: InvoiceInput,
 ): Promise<InvoiceDetail | null> {
-  await ensureIntlShippingColumn(db);
+  await ensureExtraColumns(db);
   const existing = await db
     .prepare('SELECT id, updated_at FROM invoices WHERE id = ?')
     .bind(id)
@@ -255,13 +268,18 @@ export async function updateInvoice(
   const rawRate = Number(input.exchange_rate);
   const exchangeRate = Number.isFinite(rawRate) && rawRate >= 0 ? rawRate : 0;
   const intlShippingJson = serializeIntlShipping(input.intl_shipping);
+  const rawGrand = input.grand_total_vnd;
+  const grandTotalVnd =
+    rawGrand !== null && rawGrand !== undefined && Number.isFinite(Number(rawGrand)) && Number(rawGrand) >= 0
+      ? Number(rawGrand)
+      : null;
   const isActive = input.is_active === false ? 0 : 1;
 
   const statements: D1PreparedStatement[] = [
     db
       .prepare(
         `UPDATE invoices
-         SET code = ?, customer_label = ?, currency = ?, exchange_rate = ?, note = ?, intl_shipping_json = ?, is_active = ?, updated_at = ?
+         SET code = ?, customer_label = ?, currency = ?, exchange_rate = ?, note = ?, intl_shipping_json = ?, grand_total_vnd = ?, is_active = ?, updated_at = ?
          WHERE id = ?`,
       )
       .bind(
@@ -271,6 +289,7 @@ export async function updateInvoice(
         exchangeRate,
         (input.note || '').trim(),
         intlShippingJson,
+        grandTotalVnd,
         isActive,
         ts,
         id,

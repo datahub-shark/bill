@@ -216,6 +216,45 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
       </section>`;
   }
 
+  let grandDisplay = '';
+  if (
+    invoice.grand_total_vnd !== null &&
+    invoice.grand_total_vnd !== undefined &&
+    Number.isFinite(invoice.grand_total_vnd)
+  ) {
+    grandDisplay = formatVnd(invoice.grand_total_vnd);
+  } else if (hasRate) {
+    const shipVnd = ship && ship.amount !== null && ship.currency === 'VND' ? ship.amount : 0;
+    grandDisplay = formatVnd(totalVnd + shipVnd);
+    if (ship && ship.amount !== null && ship.currency !== 'VND') {
+      grandDisplay += ` + ${formatNumber(ship.amount, 2)} ${escapeHtml(ship.currency)}`;
+    }
+  } else {
+    const combined = new Map<string, number>(totalsByCurrency);
+    if (ship && ship.amount !== null) {
+      combined.set(ship.currency, (combined.get(ship.currency) ?? 0) + ship.amount);
+    }
+    grandDisplay = Array.from(combined.entries())
+      .map(([curr, amt]) => (curr === 'VND' ? formatVnd(amt) : `${formatNumber(amt, 2)} ${escapeHtml(curr)}`))
+      .join(' + ');
+  }
+
+  const grandSub =
+    ship && ship.status === 'pending' && ship.amount === null
+      ? 'Tiền hàng (chưa gồm phí vận chuyển quốc tế đang chờ về kho)'
+      : ship && ship.amount !== null
+        ? 'Bao gồm tiền hàng + phí vận chuyển quốc tế'
+        : 'Tổng giá trị đơn hàng';
+
+  const grandBannerHtml = `
+    <section class="card section-card grand-total-banner">
+      <div>
+        <div class="grand-total-label">TỔNG CỘNG TẤT CẢ</div>
+        <div class="grand-total-sub">${escapeHtml(grandSub)}</div>
+      </div>
+      <div class="grand-total-amount num">${grandDisplay}</div>
+    </section>`;
+
   return `<!doctype html>
 <html lang="vi">
 <head>
@@ -282,6 +321,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
     }
 
     ${intlShippingHtml}
+    ${grandBannerHtml}
     ${renderAttachmentGrid(billPhotos, invoice.token, 'Ảnh bill mua hàng (Lần 1)')}
     ${renderAttachmentGrid(productPhotos, invoice.token, 'Ảnh hàng thực tế')}
   </main>

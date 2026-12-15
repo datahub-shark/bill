@@ -25,6 +25,7 @@ export interface InvoiceRow {
   exchange_rate: number;
   note: string;
   intl_shipping_json?: string;
+  grand_total_vnd?: number | null;
   is_active: number;
   created_at: string;
   updated_at: string;
@@ -89,6 +90,7 @@ export interface InvoiceInput {
   exchange_rate: number;
   note?: string;
   intl_shipping?: Partial<IntlShipping> | null;
+  grand_total_vnd?: number | null;
   expected_updated_at?: string;
   is_active?: boolean;
   items: InvoiceItemInput[];

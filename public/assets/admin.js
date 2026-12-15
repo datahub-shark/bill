@@ -88,6 +88,7 @@
       customer_label: inv.customer_label,
       currency: inv.currency,
       exchange_rate: inv.exchange_rate,
+      grand_total_vnd: inv.grand_total_vnd ?? '',
       note: inv.note,
       intl_shipping: inv.intl_shipping
         ? {
@@ -116,6 +117,7 @@
       customer_label: '',
       currency: 'CNY',
       exchange_rate: 0,
+      grand_total_vnd: '',
       note: '',
       intl_shipping: {
         status: 'pending',
@@ -455,6 +457,11 @@
         </div>
 
         <div class="field" style="margin-top:12px;">
+          <label>Tổng tất cả thực tế (VNĐ — hiện to đỏ, để trống sẽ tự cộng)</label>
+          <input id="f-grand-total" type="number" step="any" min="0" class="input num" placeholder="VD: 2360944" value="${esc(f.grand_total_vnd)}" />
+        </div>
+
+        <div class="field" style="margin-top:12px;">
           <label>Ghi chú chung</label>
           <textarea id="f-note" class="textarea" rows="2" placeholder="VD: Đã cọc 500k, dự kiến 7-10 ngày về...">${esc(f.note)}</textarea>
         </div>
@@ -576,6 +583,7 @@
       f.exchange_rate = e.target.value;
       document.getElementById('live-total').textContent = computeFormTotal();
     });
+    document.getElementById('f-grand-total').addEventListener('input', (e) => (f.grand_total_vnd = e.target.value));
     document.getElementById('f-note').addEventListener('input', (e) => (f.note = e.target.value));
     document.getElementById('s-status').addEventListener('change', (e) => (f.intl_shipping.status = e.target.value));
     document.getElementById('s-amount').addEventListener('input', (e) => (f.intl_shipping.amount = e.target.value));
@@ -743,6 +751,7 @@
           customer_label: f.customer_label,
           currency: f.currency,
           exchange_rate: Number(f.exchange_rate) >= 0 ? Number(f.exchange_rate) : 0,
+          grand_total_vnd: f.grand_total_vnd !== '' ? Number(f.grand_total_vnd) : null,
           note: f.note,
           intl_shipping:
             f.intl_shipping.status === 'none'
