@@ -202,7 +202,7 @@
       <div class="card login-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
           <h1 style="margin:0;font-size:1.3rem;">Đăng nhập quản lý hóa đơn</h1>
-          <button type="button" class="btn btn-sm" data-theme-toggle>🌙 Tối</button>
+          <button type="button" class="btn btn-sm" data-theme-toggle>Tối</button>
         </div>
         <p class="muted small" style="margin:0 0 16px;">Trang nội bộ chỉ dành cho người bán.</p>
         <form id="login-form">
@@ -283,7 +283,7 @@
       <div class="admin-topbar">
         <h1>Quản lý hóa đơn mua hàng hộ</h1>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn" data-theme-toggle>🌙 Tối</button>
+          <button type="button" class="btn" data-theme-toggle>Tối</button>
           <button type="button" id="btn-new" class="btn btn-primary">+ Tạo hóa đơn mới</button>
           <button type="button" id="btn-logout" class="btn">Đăng xuất</button>
         </div>
@@ -499,7 +499,7 @@
       <div class="admin-topbar">
         <h1>${f.id ? 'Chỉnh sửa hóa đơn' : 'Tạo hóa đơn mới'}</h1>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn" data-theme-toggle>🌙 Tối</button>
+          <button type="button" class="btn" data-theme-toggle>Tối</button>
           <button type="button" id="btn-back" class="btn">← Quay lại danh sách</button>
         </div>
       </div>
@@ -549,7 +549,7 @@
             Tổng tạm tính: <strong id="live-total" style="color:var(--primary);">${computeFormTotal()}</strong>
           </div>
           <button type="submit" id="btn-save" class="btn btn-primary" ${state.saving ? 'disabled' : ''}>
-            ${state.saving ? 'Đang lưu...' : '💾 Lưu hóa đơn'}
+            ${state.saving ? 'Đang lưu...' : 'Lưu hóa đơn'}
           </button>
         </div>
 

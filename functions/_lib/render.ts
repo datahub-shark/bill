@@ -203,7 +203,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         <div class="summary-box" style="margin-left:0;max-width:100%;">
           <div class="summary-row">
             <span class="muted">Phí vận chuyển quốc tế</span>
-            <span class="num" style="font-weight:700;color:var(--primary);">${feeText}</span>
+            <span class="num" style="font-weight:700;color:var(--text);">${feeText}</span>
           </div>
           ${
             ship?.tracking_code
@@ -320,7 +320,7 @@ export function renderCustomerInvoicePage(invoice: InvoiceDetail): string {
         <p class="muted small">Cập nhật: ${escapeHtml(formatDateVi(invoice.updated_at))}</p>
       </div>
       <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-secondary" data-theme-toggle>🌙 Tối</button>
+        <button type="button" class="btn btn-secondary" data-theme-toggle>Tối</button>
         <button type="button" class="btn btn-secondary" onclick="window.print()">In / Lưu PDF</button>
       </div>
     </header>
